@@ -109,7 +109,7 @@ const primary = () => {
     case 'cats': return ['next', v.i < 5 ? 'Next category' : 'Show the board'];
     case 'board': return inRound(g.round).every(c => g.tiles[c.id]?.used) ? ['next', 'Finish the round'] : null;
     case 'dd': return v.team == null ? null : ['next', 'Show the clue'];
-    case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', media() === 'video' && !v.med ? 'Play the video' : 'Back to the board'] : null;
+    case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', media() === 'video' && !v.med && !v.again ? 'Play the video' : 'Back to the board'] : null;
     case 'chat': return ['next', v.i < setup().teams.length - 1 ? 'Next team' : 'Back to the game'];
     case 'round': return ['next', g.round === 1 && full() ? 'Start round two' : 'Go to the final round'];
     case 'final': return { fcat: ['next', v.sure ? 'Show the clue anyway' : 'Show the clue'], fclue: ['next', 'Start the 30 seconds'], frun: null, fpens: ['next', 'See the answers'], freveal: v.step === 'done' ? ['next', v.k < g.final.order.length - 1 ? 'Next team' : 'Crown the winner'] : null }[v.stage];
@@ -119,6 +119,7 @@ const primary = () => {
 const musicBtn = () => ico('music', setup().music ? 'music' : 'mute', setup().music ? 'Music is on (M)' : 'Music is off (M)', `aria-pressed="${!!setup().music}"`);
 const menu = () => {
   const g = game(), m = [];
+  if (media()) m.push(['big', view.big ? `Show the answer again (B)` : `Show the ${media()} big (B)`]);
   if (view.n === 'clue') m.push(['undo', 'Wrong tile? Put it back']);
   if (view.n === 'board') {
     if (past.length) m.push(['undo', 'Undo the last clue']);
@@ -219,7 +220,7 @@ const V = {
   },
   clue() {
     const c = clueOf(view.id), g = game(), t = g.tiles[view.id] || {}, s = setup(), ans = view.stage === 'answer', text = ans ? answerOf(c) : c.q, shot = ans && c.p && pic(c.p);
-    return `<div class="play"><div class="card ${ans ? 'ans' : ''} ${view.stage} ${view.up ? 'up' : ''} ${shot ? 'pic' : ''} ${shot && ['playing', 'paused', 'big'].includes(view.med) ? 'whole' : ''}"><p class="tag"><b>${esc(catName(c.cat))}</b><span class="num">${cash(t.bet ?? c.value)}</span></p>
+    return `<div class="play"><div class="card ${ans ? 'ans' : ''} ${view.stage} ${view.up ? 'up' : ''} ${shot ? 'pic' : ''} ${shot && view.big ? 'whole' : ''}"><p class="tag"><b>${esc(catName(c.cat))}</b><span class="num">${cash(t.bet ?? c.value)}</span></p>
       <div class="txt">${ans ? `<p class="was">${esc(c.q)}</p>` : ''}<p class="big ${size(text)}">${esc(text)}</p></div>${shot ? c.k === 'video' ? `<video id="clip" src="${esc(shot)}" preload="auto" playsinline data-act="media" data-m="toggle"></video>` : `<img id="clip" src="${esc(shot)}" alt="" data-act="media" data-m="big">` : ''}
       <p class="cue">${note(view)}</p>${!ans && s.timer && !view.solo ? '<div class="time"><i></i></div>' : ''}</div>${floor()}</div>`;
   },
@@ -290,7 +291,7 @@ const hostCard = () => {
   if (L.n === 'clue') {
     const c = clueOf(L.id), t = g.tiles[L.id] || {}, worth = cash(t.bet ?? c.value);
     const judge = L.stage === 'ring' ? `<h2 class="call">${L.who ? `${esc(L.who)}, ${team(L.ring)}` : `${team(L.ring)} is answering`}</h2><div class="judge">${go2('right', `Right<small>+${worth}</small>`, 'class="yes"')}${go2('wrong', `Wrong<small>−${worth}</small>`, 'class="no"')}</div>` : ['read', 'open'].includes(L.stage) && !L.solo ? `<p class="note">${L.stage === 'read' ? 'Read it out loud, then open the buzzers.' : L.up ? 'Time is up.' : 'Buzzers are open. Who rang in first?'}</p><div class="who-row">${s.teams.map((n, i) => t.marks?.[i] ? '' : go2('ring', esc(n), `data-i="${i}"`)).join('')}</div>` : '';
-    const show = L.stage !== 'answer' || !L.med ? '' : L.med === 'photo' ? go2('media', L.ms === 'big' ? 'Show the answer again' : 'Show the photo big', 'data-m="big"') : L.ms ? `<div class="who-row">${go2('media', L.ms === 'playing' ? 'Pause' : 'Play', 'data-m="toggle"')}${go2('media', 'From the start', 'data-m="again"')}</div>` : '';
+    const show = L.stage !== 'answer' || !L.med ? '' : `<div class="who-row">${L.med === 'video' ? go2('media', L.ms === 'playing' || L.ms === 'soon' ? 'Pause' : 'Play', 'data-m="toggle"') + go2('media', 'From the start', 'data-m="again"') : ''}${go2('media', L.big ? 'Show the answer again' : 'Show it big', 'data-m="big"')}</div>`;
     const rule = L.stage === 'answer' ? `<p class="note">Who got it? Tap to change.</p><div class="rules">${s.teams.map((n, i) => L.solo && t.team !== i ? '' : `<div><b>${esc(n)}</b>${go2('mark', `+${worth}`, `class="yes" data-i="${i}" data-m="1" aria-pressed="${t.marks?.[i] === 1}"`)}${go2('mark', `−${worth}`, `class="no" data-i="${i}" data-m="-1" aria-pressed="${t.marks?.[i] === -1}"`)}</div>`).join('')}</div>` : '';
     return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${show}${rule}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
   }
@@ -305,7 +306,7 @@ const hostCard = () => {
 
 /* ---------- Drawing ---------- */
 let ack = null;                                            // the last tap from the phone that this screen has dealt with
-const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', med: media(), ms: v.med || '', note: finalNote(), un: v.n === 'board' && past.length > 0, p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
+const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', med: media(), ms: v.med || '', big: !!v.big, note: finalNote(), un: v.n === 'board' && past.length > 0, p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
 const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 const countPods = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } };
 const count = () => { countPods(); const g = game(), f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
@@ -336,7 +337,7 @@ const keep = () => {
 };   // same screen, so its entrance does not play again
 // Pick a screen up again: a running clock is not restarted, so the host decides when to move on
 const restore = v => {
-  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0, since: 0, med: '' } : v.n === 'clue' ? { med: '' } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0, since: 0, med: '', big: false } : v.n === 'clue' ? { med: '', big: false } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
 };
 // Hold the screen on during the show, and while guests are joining
 let lock = null; const awake = async () => { try { if (navigator.wakeLock && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch { /* not offered here, or the battery is low */ } };
@@ -404,7 +405,7 @@ const judge = ok => {
   view.stage = 'open'; view.opened = performance.now(); Sound.duck(false); patch();
   if (setup().timer && !view.up) clock.done ? clock.run(5000) : clock.start(setup().timer, timeUp);
 };
-const reveal = () => { hush(); clock.stop(); Voice.stop(); view.stage = 'answer'; view.ring = null; view.since = performance.now(); view.auto = false; render(); };
+const reveal = () => { hush(); clock.stop(); Voice.stop(); view.stage = 'answer'; view.ring = null; view.since = performance.now(); view.auto = false; if (media() === 'video') { const v = view; v.med = 'soon'; soon(() => { if (view === v && v.med === 'soon') A.media({ m: 'play' }); }, 700); } render(); };
 const back = () => {
   const g = game(), mine = inRound(g.round), done = mine.filter(c => g.tiles[c.id]?.used).length;
   if (done === mine.length) return go('round');
@@ -487,6 +488,7 @@ const A = {
     const g = { round: 1, tiles: {}, adj: [], final: { bets: {}, marks: {}, in: {} }, ctl: Math.floor(Math.random() * setup().teams.length) }; hide(g); save('game', g); past.length = 0; paused = null; lastScores = []; useSound(); awake(); intro();
   },
   resume: () => { const g = game(); if (!g.dd.length) { hide(g); save('game', g); } useSound(); awake(); lastScores = []; paused ? restore(paused) : go('board'); },
+  big: () => A.media({ m: 'big' }),
   hfix: () => { view.fix = !view.fix; for (const k in draft) if (k.startsWith('h-set-')) delete draft[k]; keep(); },
   hsign: d => { const e = $('#h-set-' + d.i), v = e.value.trim() || e.placeholder; e.value = draft[e.id] = /^[-−]/.test(v) ? v.slice(1) : '-' + v; e.focus(); },
   hset: d => { const e = $('#h-set-' + d.i), v = +e.value.replace('−', '-').replace(/[$,\s]/g, ''); if (!e.value.trim() || !Number.isFinite(v)) { e.focus(); return say('Type the new score first.'); } delete draft[e.id]; e.value = ''; e.blur(); send('setscore', { i: d.i, v }); },
@@ -499,7 +501,7 @@ const A = {
     if (v.n === 'cats') { if (v.i < 5) { v.i++; $('.reel').style.setProperty('--i', v.i); $$('.mon')[v.i].classList.add('on'); $$('.dots i')[v.i]?.classList.add('on'); $('.ctl [data-main]').textContent = primary()[1]; Sound.fx('cat', .8); return publish(); } go('board', { fill: true }); Sound.fx('fill', .8); return; }
     if (v.n === 'board') return go('round');
     if (v.n === 'dd') return A.ddgo({});
-    if (v.n === 'clue') { if (v.stage === 'read') return buzzers(); if (performance.now() - (v.since || 0) < (v.auto ? 1000 : 450)) return; return v.stage === 'open' ? reveal() : v.stage === 'answer' ? media() === 'video' && !v.med ? A.media({ m: 'play' }) : back() : undefined; }
+    if (v.n === 'clue') { if (v.stage === 'read') return buzzers(); if (performance.now() - (v.since || 0) < (v.auto ? 1000 : 450)) return; return v.stage === 'open' ? reveal() : v.stage === 'answer' ? media() === 'video' && !v.med && !v.again ? A.media({ m: 'play' }) : back() : undefined; }
     if (v.n === 'chat') { if (v.i < setup().teams.length - 1) { v.i++; return render(); } return go('board'); }
     if (v.n === 'round') return g.round === 1 && full() ? A.round2() : A.final();
     if (v.n === 'final') {
@@ -535,10 +537,10 @@ const A = {
   // Clue
   ring: d => ringIn(+d.i), right: () => judge(true), wrong: () => judge(false),
   mark: d => { if (view.n !== 'clue' || view.stage !== 'answer') return; const g = game(), t = g.tiles[view.id], m = +d.m, on = (t.marks ??= {})[d.i] !== m; if (on) t.marks[d.i] = m; else delete t.marks[d.i]; if (on && m > 0) g.ctl = +d.i; save('game', g); if (on) Sound.fx(m > 0 ? 'right' : 'wrong'); const f = $('.floor'); f.outerHTML = floor(); after(); },
-  // m: play, toggle and again for a video; big for a photo
+  // m: play, toggle and again for a video; big for either
   media: d => {
-    const e = $('#clip'), kind = media(), v = view; if (!e || !kind) return; const set = s => { if (view !== v || v.med === s) return; v.med = s; $('.card')?.classList.toggle('whole', ['playing', 'paused', 'big'].includes(s)); const f = $('.floor'); if (f) f.outerHTML = floor(); $('[data-main]')?.focus({ preventScroll: true }); publish(); };
-    if (kind === 'photo') return set(v.med === 'big' ? '' : 'big');
+    const e = $('#clip'), kind = media(), v = view; if (!e || !kind) return; const show = () => { $('.card')?.classList.toggle('whole', !!v.big); const f = $('.floor'); if (f) f.outerHTML = floor(); $('[data-main]')?.focus({ preventScroll: true }); publish(); }, set = s => { if (view !== v || v.med === s) return; v.med = s; show(); };
+    if (d.m === 'big') { v.big = !v.big; v.menu = false; return show(); } if (kind === 'photo') return;
     e.onended = () => set('done'); e.onpause = () => { if (!e.ended) set('paused'); }; e.onplay = () => set('playing'); if (d.m === 'again') e.currentTime = 0; Voice.stop(); Sound.stop();
     if (d.m === 'toggle' && !e.paused) e.pause(); else e.play().catch(err => { if (err.name !== 'AbortError') { set('paused'); say('Click the video on the laptop to start it.'); } });
   },
@@ -618,7 +620,7 @@ app.addEventListener('change', async e => {
   try {
     if (video) {
       if (f.size > 500e6) throw new Error('That video is over 500 MB. Trim it to the best part and try again.');
-      await canPlay(f); await put(f, 'video'); return say('Video added. It plays on the TV when you press Play the video.');
+      await canPlay(f); await put(f, 'video'); return say('Video added. It plays by itself when the answer comes up.');
     }
     let im; try { im = await createImageBitmap(f); } catch { im = await createImageBitmap(await window.fromHeic(f)); }      // iPhone photos need converting first
     const k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
@@ -632,6 +634,7 @@ addEventListener('keydown', e => {
   if (view.n === 'host' || e.repeat) return;
   if (k === 'escape') { if (view.menu) return A.menu(); if (['how', 'edit'].includes(view.n)) return go('setup'); return; }
   if (k === 'p' && media()) return A.media({ m: media() === 'photo' ? 'big' : 'toggle' });
+  if (k === 'b' && media()) return A.media({ m: 'big' });
   if (k === 'm') return A.music(); if (k === 'f' && SHOW.includes(view.n)) return A.full();
   if (!SHOW.includes(view.n)) return;
   // Number keys are the players' buzzers, so ringing in before the lights is locked out, like on TV. The host's click always counts.
