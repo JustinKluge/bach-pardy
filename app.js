@@ -45,7 +45,7 @@ const answerOf = c => c.a?.trim() || c.live || 'Ask the room!';
 const setup = () => ({ theme: 'crime', teams: ['Team Bonnie', 'Team Clyde'], timer: 30, answer: 5, sound: true, music: true, bed: 'all', pack: 'theme', kit: 'studio', len: 'full', voice: true, read: false, chat: true, ...(read('setup') || {}) });
 const tweak = o => save('setup', { ...setup(), ...o });
 const theme = () => THEMES.find(t => t.id === setup().theme) || THEMES[1];
-const game = () => { const g = clone(read('game') || {}); g.round ||= 1; g.tiles ||= {}; g.adj ||= []; g.dd ||= []; g.final = { bets: {}, marks: {}, in: {}, ...(g.final || {}) }; return g; };
+const game = () => { const g = clone(read('game') || {}); g.round ||= 1; g.tiles ||= {}; g.adj ||= []; g.dd ||= []; g.final = { bets: {}, marks: {}, in: {}, sheets: {}, ...(g.final || {}) }; return g; };
 const plain = (i, g = game()) => { let s = g.adj[i] || 0; for (const [id, t] of Object.entries(g.tiles)) s += (t.marks?.[i] || 0) * (t.bet ?? base(id)?.value ?? 0); return s; };
 const score = (i, g = game()) => plain(i, g) + (g.final.marks[i] || 0) * (g.final.bets[i] || 0);
 const started = (g = game()) => g.round > 1 || Object.keys(g.tiles).length > 0 || g.adj.some(Boolean);
@@ -111,7 +111,7 @@ const primary = () => {
     case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', 'Back to the board'] : null;
     case 'chat': return ['next', v.i < setup().teams.length - 1 ? 'Next team' : 'Back to the game'];
     case 'round': return ['next', g.round === 1 && full() ? 'Start round two' : 'Go to the final round'];
-    case 'final': return { fcat: ['next', 'Show the clue'], fclue: ['next', 'Start the 30 seconds'], frun: null, fpens: ['next', 'See the answers'], freveal: v.step === 'done' ? ['next', v.k < g.final.order.length - 1 ? 'Next team' : 'Crown the winner'] : null }[v.stage];
+    case 'final': return { fcat: ['next', v.sure ? 'Show the clue anyway' : 'Show the clue'], fclue: ['next', 'Start the 30 seconds'], frun: null, fpens: ['next', 'See the answers'], freveal: v.step === 'done' ? ['next', v.k < g.final.order.length - 1 ? 'Next team' : 'Crown the winner'] : null }[v.stage];
     default: return null;
   }
 };
@@ -138,7 +138,7 @@ const pods = () => {
     const cls = [on && 'on', on && v.over && 'over', on && (!s.answer || v.solo) && 'steady', m > 0 && 'won', m < 0 && 'lost', v.n === 'board' && g.ctl === i && 'pick', clue && v.solo && t.team !== i && 'dim'].filter(Boolean).join(' ');
     const act = can ? 'ring' : v.n === 'board' && !v.fix ? 'control' : '';
     const face = `<span class="num ${n < 0 ? 'neg' : ''}" data-score="${i}">${cash(n)}</span><b class="who">${clue && v.stage !== 'answer' && !v.solo ? `<kbd>${i + 1}</kbd>` : ''}${esc(name)}</b>`;
-    return `<div class="pod ${cls}"><div class="lights" aria-hidden="true">${[1, 2, 3, 4, 5, 4, 3, 2, 1].map(k => `<i style="--k:${k}"></i>`).join('')}</div>${v.n === 'board' && g.ctl === i ? `<em>${inRound(g.round).some(c => g.tiles[c.id]?.used) ? 'Picks next' : 'Picks first'}</em>` : ''}${
+    return `<div class="pod ${cls}"><div class="lights" aria-hidden="true">${[1, 2, 3, 4, 5, 4, 3, 2, 1].map(k => `<i style="--k:${k}"></i>`).join('')}</div>${v.n === 'board' && g.ctl === i ? `<em>${inRound(g.round).some(c => g.tiles[c.id]?.used) ? 'Picks next' : 'Picks first'}</em>` : tagOf(i, g) ? `<em>${tagOf(i, g)}</em>` : ''}${
       act ? `<button type="button" class="face" data-act="${act}" data-i="${i}" ${act === 'ring' ? `aria-label="${esc(name)} rang in"` : `aria-label="${esc(name)}, ${cash(n)}. Give them the next pick"`}>${face}</button>` : `<div class="face">${face}</div>`}${
       on ? `<div class="judge">${btn('right', 'Right', 'class="yes"')}${btn('wrong', 'Wrong', 'class="no"')}</div>` : ''}${
       clue && v.stage === 'answer' && (!v.solo || t.team === i) ? `<div class="judge small">${btn('mark', '+' + cash(worth), `class="yes" data-i="${i}" data-m="1" aria-pressed="${m === 1}" aria-label="${esc(name)} was right"`)}${btn('mark', '−' + cash(worth), `class="no" data-i="${i}" data-m="-1" aria-pressed="${m === -1}" aria-label="${esc(name)} was wrong"`)}</div>` : ''}${
@@ -233,15 +233,16 @@ const V = {
   final() {
     const c = clueOf('final'), g = game(), s = setup(), v = view;
     if (v.stage === 'freveal') {
-      const i = (g.final.order?.length ? g.final.order : finalists(g))[v.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1), m = g.final.marks[i];
+      const i = (g.final.order?.length ? g.final.order : finalists(g))[v.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1), m = g.final.marks[i], w = sheetOf(i, g), wrote = !!(w.cap || w.text);
       return `<div class="play"><div class="card reveal"><p class="tag"><b>Final round</b><span>${v.shown ? esc(answerOf(c)) : btn('fshow', 'Show the right answer')}</span></p><div class="txt"><p class="who">${esc(s.teams[i])}</p>${
-        v.step === 'ask' ? `<p class="was">had ${cash(had)}. What did they write?</p><div class="foot">${btn('fjudge', "They're right", 'class="yes" data-m="1"')}${btn('fjudge', "They're wrong", 'class="no" data-m="-1"')}</div>`
+        v.step === 'hold' ? `<p class="was">${m > 0 ? 'Right!' : 'Not this time.'} And they bet...</p>`
+        : v.step === 'ask' ? `<p class="was">had ${cash(had)}${wrote ? ' and wrote' : '. What did they write?'}</p>${wrote ? `<p class="big wrote ${w.text?.length > 48 ? 's' : 'm'}">${w.text ? `“${esc(w.text)}”` : 'Nothing at all'}</p>` : ''}<div class="foot">${btn('fjudge', "They're right", 'class="yes" data-m="1"')}${btn('fjudge', "They're wrong", 'class="no" data-m="-1"')}</div>`
         : v.step === 'bet' ? `<p class="was">${m > 0 ? 'Right!' : 'Not this time.'} And how much did they bet?</p><div class="bet"><input id="fbet" type="number" inputmode="numeric" min="0" max="${max}" step="100" value="${v.bet ?? ''}" placeholder="0" aria-label="Their bet">${btn('fall', 'All of it', `data-bet="${max}"`)}${btn('fbet', 'Show the score', 'class="go" data-main')}</div>`
         : `<p class="was">bet ${cash(g.final.bets[i] || 0)} and ${m > 0 ? 'won it' : 'lost it'}</p><p class="big num" data-final="${i}" data-from="${had}">${cash(score(i, g))}</p>${btn('fredo', 'Fix this one', 'class="quiet"')}`}</div></div>${floor()}</div>`;
     }
     const outs = s.teams.map((_, i) => i).filter(i => plain(i, g) <= 0), nobody = outs.length === s.teams.length;
-    const body = v.stage === 'fcat' ? `<p class="was">The final category is</p><p class="big">${esc(c.name)}</p><p class="was">Every team: write down your bet, up to everything you have.</p>${outs.length && !nobody ? `<div class="outs">${outs.map(i => g.final.in[i] ? `<span>${esc(s.teams[i])} is in, and can bet up to ${cash(top(1))}</span>` : `<span>${esc(s.teams[i])} is at ${cash(plain(i, g))}, so on TV they'd sit out.</span>${btn('flet', 'Let them play', `data-i="${i}"`)}`).join('')}</div>` : ''}` : `<p class="big ${size(c.q)}">${esc(c.q)}</p>`;
-    return `<div class="play"><div class="card final ${v.stage}"><p class="tag"><b>Final round</b>${v.stage === 'fcat' ? '' : `<span>${esc(c.name)}</span>`}</p><div class="txt">${body}</div><p class="cue">${{ fclue: 'Get your pens ready', frun: 'Write it as a question', fpens: 'Pens down!' }[v.stage] || ''}</p>${v.stage === 'fcat' ? '' : `<div class="time"><i ${v.stage === 'fpens' ? 'style="transform:scaleX(0)"' : ''}></i></div>`}</div>${floor()}</div>`;
+    const body = v.stage === 'fcat' ? `<p class="was">The final category is</p><p class="big">${esc(c.name)}</p><p class="was">${phones() ? 'Every team: pick a captain and bet on their phone. No phone? Write it down.' : 'Every team: write down your bet, up to everything you have.'}</p>${outs.length && !nobody ? `<div class="outs">${outs.map(i => g.final.in[i] ? `<span>${esc(s.teams[i])} is in, and can bet up to ${cash(top(1))}</span>` : `<span>${esc(s.teams[i])} is at ${cash(plain(i, g))}, so on TV they'd sit out.</span>${btn('flet', 'Let them play', `data-i="${i}"`)}`).join('')}</div>` : ''}` : `<p class="big ${size(c.q)}">${esc(c.q)}</p>`;
+    return `<div class="play"><div class="card final ${v.stage}"><p class="tag"><b>Final round</b>${v.stage === 'fcat' ? '' : `<span>${esc(c.name)}</span>`}</p><div class="txt">${body}</div><p class="cue">${{ fclue: phones() ? 'Captains, get ready to write' : 'Get your pens ready', frun: 'Write it as a question', fpens: 'Pens down!' }[v.stage] || ''}</p>${v.stage === 'fcat' ? '' : `<div class="time"><i ${v.stage === 'fpens' ? 'style="transform:scaleX(0)"' : ''}></i></div>`}</div>${floor()}</div>`;
   },
   scores() {
     const list = setup().teams.map((t, i) => ({ t, s: score(i) })).sort((a, b) => b.s - a.s), hi = list[0].s, lo = Math.min(0, list.at(-1).s), span = hi - lo || 1, wins = list.filter(x => x.s === hi);
@@ -287,8 +288,8 @@ const hostCard = () => {
   }
   if (L.n === 'final') {
     const c = clueOf('final'), key = `<div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : esc(c.live)}</div>`;
-    if (L.stage === 'freveal') { const i = g.final.order[L.k], had = plain(i, g), max = had > 0 ? had : top(1); return wrap(`${strip}${key}<h2 class="call">${team(i)}</h2>${L.step === 'ask' ? `<p class="note">Read out what they wrote.</p><div class="judge">${go2('fjudge', 'Right', 'class="yes" data-m="1"')}${go2('fjudge', 'Wrong', 'class="no" data-m="-1"')}</div>` : L.step === 'bet' ? `<label>Their bet, up to ${cash(max)}<input id="h-fbet" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(draft['h-fbet'] ?? '')}" placeholder="0"></label>${go2('fbet', 'Show the score', 'class="go" data-from="h-fbet"')}` : ''}`, L.step === 'done' ? L.p : null); }
-    return wrap(`${strip}<p class="tag"><b>Final round</b> ${esc(c.name)}</p><p class="ask">${L.stage === 'fcat' ? 'Every team writes down a bet. Then show the clue.' : esc(c.q)}</p>${L.stage === 'fcat' ? '' : key}${L.stage === 'frun' ? '<p class="note">The music is playing. 30 seconds.</p>' : ''}`);
+    if (L.stage === 'freveal') { const i = (g.final.order || finalists(g))[L.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1); return wrap(`${strip}${key}<h2 class="call">${team(i)}</h2>${L.step === 'ask' ? `${sheetOf(i, g).cap ? `<div class="key"><small>They wrote</small>${esc(sheetOf(i, g).text || 'Nothing at all')}</div>` : '<p class="note">Read out what they wrote.</p>'}<div class="judge">${go2('fjudge', 'Right', 'class="yes" data-m="1"')}${go2('fjudge', 'Wrong', 'class="no" data-m="-1"')}</div>` : L.step === 'bet' ? `<label>Their bet, up to ${cash(max)}<input id="h-fbet" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(draft['h-fbet'] ?? '')}" placeholder="0"></label>${go2('fbet', 'Show the score', 'class="go" data-from="h-fbet"')}` : ''}`, L.step === 'done' ? L.p : null); }
+    return wrap(`${strip}<p class="tag"><b>Final round</b> ${esc(c.name)}</p><p class="ask">${L.stage === 'fcat' ? 'Every team makes a bet. Then show the clue.' : esc(c.q)}</p>${L.note ? `<p class="note">${esc(L.note)}</p>` : ''}${L.stage === 'fcat' ? '' : key}${L.stage === 'frun' ? '<p class="note">The music is playing. 30 seconds.</p>' : ''}`);
   }
   if (L.n === 'chat') return wrap(`${strip}<p class="tag"><b>Contestant chat</b></p><p class="ask">${team(L.i)}: ${esc(CHAT[L.q?.[L.i % L.q.length] ?? 0])}</p>${go2('chatq', 'Different question')}`);
   return wrap(`${strip}<h2 class="call">${{ intro: 'Rolling the intro', cats: esc(catName(catsOf(g.round)[L.i || 0])), round: g.round === 1 && full() ? 'Round one is over' : 'Time for the final', scores: "That's the show!" }[L.n]}</h2>`);
@@ -296,11 +297,11 @@ const hostCard = () => {
 
 /* ---------- Drawing ---------- */
 let ack = null;                                            // the last tap from the phone that this screen has dealt with
-const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
+const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', note: finalNote(), p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
 const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 const count = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } const f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
 const SPOT = 'bach:spot', remind = () => { try { if (SHOW.includes(view.n)) localStorage.setItem(SPOT, JSON.stringify({ at: Date.now(), view: { ...view, keys: undefined, menu: false } })); } catch { /* storage off */ } };
-const after = () => { remind(); count(); tune(); publish(); window.Buzz?.show(phoneState()); };
+const after = () => { remind(); count(); tune(); publish(); window.Buzz?.show(phoneState()); if (window.Buzz && view.n === 'final') { const now = view.stage + view.k + view.step + JSON.stringify(game().final.in); if (now !== after.last) { after.last = now; setup().teams.forEach((_, i) => sendSheet(i)); } } else after.last = ''; };
 function render() {
   document.body.dataset.t = theme().id; document.body.dataset.v = view.n;
   app.innerHTML = V[view.n]();
@@ -322,7 +323,7 @@ const keep = () => {
 };   // same screen, so its entrance does not play again
 // Pick a screen up again: a running clock is not restarted, so the host decides when to move on
 const restore = v => {
-  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0 } : v.stage === 'frun' ? { stage: 'fpens' } : {}) });
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0 } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
 };
 // Hold the screen on during the show, and while guests are joining
 const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered here */ } };
@@ -372,7 +373,8 @@ const onPress = (g, at, k) => {
 const phoneState = () => {
   const v = view, s = setup(), g = game(), clue = v.n === 'clue', t = clue ? g.tiles[v.id] || {} : {}, m = t.marks || {}, c = clue ? base(v.id) : null, won = Object.keys(m).find(k => m[k] > 0);
   return { v: clue ? v.stage : v.n, theme: s.theme, teams: s.teams, sc: s.teams.map((_, i) => score(i, g)), pick: g.ctl, out: Object.keys(m).filter(k => m[k] < 0).map(Number), won: won == null ? null : +won, ring: v.ring ?? null, who: v.who || '', by: v.by || '',
-    solo: clue ? v.solo ? v.team : null : v.n === 'dd' ? v.team ?? null : null, live: clue && v.stage === 'open' && (!v.up || !!v.held), cat: c ? catName(c.cat) : '', val: c ? t.bet ?? c.value : 0, k: clue ? v.id + ':' + Object.keys(m).length : '' };
+    solo: clue ? v.solo ? v.team : null : v.n === 'dd' ? v.team ?? null : null, live: clue && v.stage === 'open' && (!v.up || !!v.held), cat: c ? catName(c.cat) : '', val: c ? t.bet ?? c.value : 0, k: clue ? v.id + ':' + Object.keys(m).length : '',
+    ...(v.n === 'final' ? { st: v.stage, fcat: clueOf('final').name, fq: v.stage === 'fcat' ? '' : clueOf('final').q, ends: v.stage === 'frun' && clock.done ? clock.until : 0, rv: v.stage === 'freveal' ? g.final.order?.[v.k] ?? null : null } : {}) };
 };
 const ringIn = (i, g) => {
   if (view.n !== 'clue' || !['read', 'open'].includes(view.stage) || view.solo || i >= setup().teams.length || game().tiles[view.id]?.marks?.[i]) return;
@@ -406,9 +408,36 @@ const intro = () => {
   beat(0);
 };
 // The final round
-const finalists = g => { const t = setup().teams.map((_, i) => i), able = t.filter(i => plain(i, g) > 0 || g.final.in[i]); return (able.length ? able : t).sort((a, b) => plain(a, g) - plain(b, g)); };
-const runFinal = () => { view.stage = 'frun'; render(); clock.start(30, () => { view.stage = 'fpens'; if (!setup().music) Sound.fx('time'); render(); }); };
+const plays = g => { const t = setup().teams.map((_, i) => i), able = t.filter(i => plain(i, g) > 0 || g.final.in[i]); return able.length ? able : t; };
+const finalists = g => plays(g).sort((a, b) => plain(a, g) - plain(b, g));
+const most = (i, g) => { const had = plain(i, g); return had > 0 ? had : top(1); };
 
+/* ---------- The final on phones: one captain per team writes, their teammates watch, nobody else sees a thing until the reveal ---------- */
+const sheetOf = (i, g) => g.final.sheets[i] || {}, onPhones = i => !!window.Buzz && Buzz.team(i).some(p => !p.away);
+const sendSheet = (i, g = game(), only) => {
+  const s = sheetOf(i, g), cap = s.cap && Buzz.guests.get(s.cap), m = { t: 'sheet', team: i, cap: s.cap || '', capName: s.name || '', gone: !!s.cap && (!cap || cap.away || cap.team !== i), bet: s.bet ?? null, locked: !!s.locked, text: s.text || '', can: plays(g).includes(i), max: most(i, g) };
+  for (const p of Buzz.team(i)) if (!only || p.id === only) Buzz.to(p.id, m);
+};
+const onPaper = (p, m) => {
+  const g = game(), i = p.team; if (view.n !== 'final' || view.stage === 'freveal' || !plays(g).includes(i)) return; const s = g.final.sheets[i] ??= {};
+  if (m.t === 'cap') { s.cap = p.id; s.name = p.name; }
+  if (m.t === 'sheet') {
+    if (s.cap !== p.id || (s.from === p.id && m.n <= s.n)) return; s.from = p.id; s.n = m.n;      // only the captain writes, and only the latest version counts
+    if (m.f === 'bet' && view.stage === 'fcat') { const v = Math.round(+m.v); s.bet = m.v === '' || m.v == null || !Number.isFinite(v) ? null : Math.min(most(i, g), Math.max(0, v)); s.locked = !!m.lock && s.bet != null; }
+    else if (m.f === 'text' && (view.stage === 'frun' || (view.stage === 'fpens' && view.pens && performance.now() - view.pens < 2500))) s.text = String(m.v ?? '').slice(0, 90);
+    else return;
+  }
+  save('game', g); sendSheet(i, g); const f = $('.floor'); if (f) f.outerHTML = floor(); publish();
+};
+const tagOf = (i, g) => {                                  // what the podiums say about each team, never what they wrote
+  if (view.n !== 'final' || view.stage === 'freveal' || !phones()) return ''; const s = sheetOf(i, g); if (!plays(g).includes(i)) return 'Sitting out'; if (!s.cap && !onPhones(i)) return 'On paper';
+  return view.stage === 'fcat' ? s.locked ? 'Bet is in' : 'Betting...' : view.stage === 'frun' ? s.text ? 'Writing...' : 'Thinking...' : view.stage === 'fpens' ? s.text ? 'Answer is in' : 'No answer' : '';
+};
+const undecided = g => view.n === 'final' && view.stage === 'fcat' && window.Buzz ? plays(g).filter(i => onPhones(i) && !sheetOf(i, g).locked) : [];
+const finalNote = () => { if (view.n !== 'final' || !phones()) return ''; const g = game(), late = undecided(g), t = setup().teams; return view.stage === 'fcat' ? late.length ? 'Still betting: ' + late.map(i => t[i]).join(', ') : 'Every bet is in.' : ''; };
+const runFinal = () => { view.stage = 'frun'; render(); clock.start(30, () => { view.stage = 'fpens'; view.pens = performance.now(); if (!setup().music) Sound.fx('time'); render(); }); window.Buzz?.show(phoneState()); };
+
+const settle = bet => { const g = game(), i = g.final.order[view.k]; g.final.bets[i] = Math.min(most(i, g), Math.max(0, Math.round(+bet || 0))); save('game', g); view.step = 'done'; lastScores[i] = plain(i, g); render(); if (g.final.marks[i] > 0) Sound.fx('clap'); };
 const hearOff = () => { view.hear = ''; if (!typing()) return keep(); tune(); const b = $('.hear'); if (b) { b.setAttribute('aria-pressed', 'false'); b.innerHTML = svg('play') + 'Hear the music'; } for (const x of $$('[data-act=listen]')) { x.setAttribute('aria-pressed', 'false'); $('svg', x).outerHTML = svg('play'); } };
 // Play a moment of the chosen music on the start screen; picking the same one again stops it
 const listen = (kind, ms) => { hush(); view.hear = kind; if (kind && !setup().music) tweak({ music: true }); if (kind) soon(hearOff, ms); keep(); };
@@ -435,7 +464,7 @@ const A = {
   add: () => { const s = setup(); s.teams = [...s.teams, 'Team ' + (s.teams.length + 1)]; tweak({ teams: s.teams }); keep(); $('#team-' + (s.teams.length - 1))?.select(); },
   drop: d => {
     const s = setup(), g = game(), i = +d.i, shift = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k !== i).map(([k, v]) => [+k > i ? k - 1 : +k, v]));
-    g.adj.splice(i, 1); g.final = { ...g.final, bets: shift(g.final.bets), marks: shift(g.final.marks), in: shift(g.final.in), order: undefined };
+    g.adj.splice(i, 1); g.final = { ...g.final, bets: shift(g.final.bets), marks: shift(g.final.marks), in: shift(g.final.in), sheets: shift(g.final.sheets), order: undefined };
     for (const t of Object.values(g.tiles)) { t.marks = shift(t.marks); if (t.team > i) t.team--; else if (t.team === i) delete t.team; }
     if (g.ctl === i) g.ctl = null; else if (g.ctl > i) g.ctl--;
     window.Buzz?.dropTeam(i); tweak({ teams: s.teams.filter((_, n) => n !== i) }); save('game', g); lastScores = []; past.length = 0; paused = null; keep();
@@ -458,14 +487,14 @@ const A = {
     if (v.n === 'chat') { if (v.i < setup().teams.length - 1) { v.i++; return render(); } return go('board'); }
     if (v.n === 'round') return g.round === 1 && full() ? A.round2() : A.final();
     if (v.n === 'final') {
-      if (v.stage === 'fcat') { Sound.fx('cat'); return go('final', { stage: 'fclue' }); }
+      if (v.stage === 'fcat') { const late = undecided(g); if (late.length && !v.sure) { v.sure = true; keep(); return say(`${late.map(i => setup().teams[i]).join(' and ')} ${late.length > 1 ? 'are' : 'is'} still betting. Press again to go on.`); } Sound.fx('cat'); return go('final', { stage: 'fclue' }); }
       if (v.stage === 'fclue') return runFinal();
       if (v.stage === 'fpens') { g.final.order = finalists(g); g.final.marks = {}; g.final.bets = {}; save('game', g); return go('final', { stage: 'freveal', k: 0, step: 'ask' }); }
       if (v.stage === 'freveal' && v.step === 'done') { if (v.k < g.final.order.length - 1) return go('final', { stage: 'freveal', k: v.k + 1, step: 'ask', shown: v.shown }); go('scores'); Sound.fx('cheer'); }
     }
   },
   round2: () => { const g = game(); g.round = 2; g.ctl = trailing(g); if (!g.dd.some(id => base(id)?.cat.round === 2)) hide(g); save('game', g); past.length = 0; showCats(); },
-  final: () => { const g = game(); if (Object.keys(g.final.marks).length) { g.final.marks = {}; g.final.bets = {}; save('game', g); lastScores = []; } go('final', { stage: 'fcat' }); Sound.fx('cat'); },
+  final: () => { const g = game(); if (['marks', 'bets', 'sheets'].some(k => Object.keys(g.final[k]).length)) { g.final.marks = {}; g.final.bets = {}; g.final.sheets = {}; save('game', g); lastScores = []; } go('final', { stage: 'fcat' }); Sound.fx('cat'); },
   // Board
   open: d => openTile(d.id),
   reopen: d => go('clue', { id: d.id, stage: 'answer', again: true, solo: game().tiles[d.id].bet != null, team: game().tiles[d.id].team }),
@@ -492,9 +521,12 @@ const A = {
   // Final round
   flet: d => { const g = game(); g.final.in[d.i] = true; save('game', g); keep(); },
   fshow: () => { view.shown = true; keep(); },
-  fjudge: d => { if (view.stage !== 'freveal') return; const g = game(), i = g.final.order[view.k]; g.final.marks[i] = +d.m; save('game', g); view.step = 'bet'; draft['h-fbet'] = ''; Sound.fx(+d.m > 0 ? 'right' : 'wrong', .8); render(); $('#fbet')?.focus(); },
+  fjudge: d => {
+    if (view.stage !== 'freveal' || view.step === 'hold') return; const g = game(), i = g.final.order[view.k], bet = sheetOf(i, g).bet; g.final.marks[i] = +d.m; delete g.final.bets[i]; save('game', g); view.step = bet == null ? 'bet' : 'hold'; draft['h-fbet'] = ''; Sound.fx(+d.m > 0 ? 'right' : 'wrong', .8); render(); $('#fbet')?.focus();
+    if (bet != null) { const v = view; soon(() => { if (view === v && v.step === 'hold') settle(bet); }, 1800); }        // the bet came from their phone: a beat of suspense, then the score
+  },
   fall: d => { $('#fbet').value = d.bet; },
-  fbet: d => { if (view.step !== 'bet') return; const g = game(), i = g.final.order[view.k], had = plain(i, g), max = had > 0 ? had : top(1); g.final.bets[i] = Math.min(max, Math.max(0, Math.round(+(d.bet ?? $('#fbet')?.value) || 0))); save('game', g); view.step = 'done'; lastScores[i] = had; render(); if (g.final.marks[i] > 0) Sound.fx('clap'); },
+  fbet: d => { if (view.step === 'bet') settle(d.bet ?? $('#fbet')?.value); },
   fredo: () => { const g = game(), i = g.final.order[view.k]; delete g.final.marks[i]; delete g.final.bets[i]; save('game', g); view.step = 'ask'; lastScores = []; render(); },
   // Everywhere
   menu: () => { view.menu = !view.menu; $('.ctl').outerHTML = cluster(); if (view.menu) $('.menu button')?.focus(); },
@@ -591,7 +623,7 @@ const boot = d => {
   if (!d?.view && !paused && view.n === 'setup' && started()) try { const s = JSON.parse(localStorage.getItem(SPOT)); if (s && Date.now() - s.at < 6 * 36e5 && SHOW.includes(s.view?.n) && (!s.view.id || base(s.view.id))) paused = s.view; } catch { /* nothing kept */ }
 };
 if (window.Buzz) {
-  Buzz.onpress = onPress;
+  Buzz.onpress = onPress; Buzz.onpaper = onPaper; Buzz.onhi = p => { if (view.n === 'final') sendSheet(p.team, game(), p.id); };
   Buzz.onchange = () => { const j = $('.joined'), w = $('.wires'), n = $('.cta .n'), c = $('.checks'); if (j) j.innerHTML = joined(); if (c && view.check) c.innerHTML = check(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
   Buzz.onlost = lost => { $('#lost').hidden = !lost; };
   Buzz.onmoved = () => { $('#moved').hidden = false; Sound.stop(0); Voice.stop(); hush(); clock.stop(); $('#moved button').onclick = () => location.reload(); $('#moved button').focus(); };

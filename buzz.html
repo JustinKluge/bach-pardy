@@ -34,6 +34,10 @@ body.open{background:var(--b)}
 body.mine{background:#0f7a40}.mine #buzz span{color:#0f7a40;background:#fff;box-shadow:0 0 80px #fff9}
 body.team{background:#0c5a34}
 .early #buzz span{color:#ffb4ab;box-shadow:inset 0 0 0 7px #ff6a5c;animation:shake .25s}
+.paper{gap:14px}.paper .kick{text-align:center;font-weight:700;opacity:.85}.paper h2{margin:0;font:700 clamp(24px,7vw,34px)/1.18 Barlow,sans-serif;text-align:center;overflow-wrap:anywhere}.paper .hint{text-align:center;font-size:18px;opacity:.9}.paper form{display:grid;gap:12px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row button{min-height:52px;border:2px solid #fff6;border-radius:14px;background:#0006;font-weight:700}
+#bet{font-size:34px;font-weight:700;text-align:center;min-height:72px}textarea{width:100%;padding:12px 16px;border:2px solid #fff6;border-radius:14px;background:#0007;color:inherit;font:600 22px/1.3 Barlow,sans-serif;resize:none;-webkit-user-select:text;user-select:text}
+.live{display:grid;gap:6px;padding:18px 16px;border-radius:16px;background:#0006;text-align:center}.live b{font:400 30px/1.1 Anton,Impact,sans-serif;color:var(--pop)}.live p{font-size:22px;overflow-wrap:anywhere}
+.tick{height:12px;border-radius:8px;background:#0007;overflow:hidden}.tick i{display:block;height:100%;background:var(--pop);transform-origin:left;transform:scaleX(0)}#secs{text-align:center;font-weight:700;min-height:1.35em}
 #net{position:fixed;left:0;right:0;top:0;z-index:3;padding:max(10px,env(safe-area-inset-top)) 16px 10px;background:#b3261e;text-align:center;font-weight:700}#net[hidden]{display:none}
 :focus-visible{outline:4px solid #fff;outline-offset:3px}
 @keyframes shake{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
@@ -46,7 +50,7 @@ body.team{background:#0c5a34}
 <main id="app"><h1>Bach-Pardy!</h1></main>
 <script src="vendor/mqtt.min.js?v=c73b6adefa"></script>
 <script src="vendor/peerjs.min.js?v=7604d8c31b"></script>
-<script src="link.js?v=63d3f56289"></script>
-<script src="buzz.js?v=a8fc04fdd3"></script>
+<script src="link.js?v=6d10988abd"></script>
+<script src="buzz.js?v=1cb0f861d7"></script>
 </body>
 </html>

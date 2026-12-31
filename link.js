@@ -6,7 +6,7 @@ const Link = (() => {
     relays: ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt', { url: 'wss://public.cloud.shiftr.io:443/', username: 'public', password: 'public' }],
     peer: {}
   };
-  const VER = '4';                                          // raised when laptop and phones must run the same page
+  const VER = '5';                                          // raised when laptop and phones must run the same page
   const enc = new TextEncoder(), dec = new TextDecoder(), now = () => performance.now();
   const rnd = (n, abc = 'abcdefghijklmnopqrstuvwxyz0123456789') => [...crypto.getRandomValues(new Uint8Array(n))].map(x => abc[x % abc.length]).join('');
   const keys = async code => {
@@ -15,8 +15,8 @@ const Link = (() => {
     return { key: await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), room: [...bits.slice(32)].map(x => x.toString(16).padStart(2, '0')).join('') };
   };
   // role: 'laptop' hears every phone; 'phone' hears the laptop
-  const open = async ({ code, role, onmsg, onwire = () => {} }) => {
-    const { key, room } = await keys(code), laptop = role === 'laptop', me = rnd(8), seen = new Set(), waiting = new Map(), wires = [];
+  const open = async ({ code, role, onmsg, onwire = () => {}, me = rnd(8) }) => {
+    const { key, room } = await keys(code), laptop = role === 'laptop', seen = new Set(), waiting = new Map(), wires = [];
     const hear = `bach-pardy/${room}/${laptop ? 'up' : 'down'}`, say = `bach-pardy/${room}/${laptop ? 'down' : 'up'}`;
     let shut = false, heard = 0, born = now(), kicked = now(), calm = 10000;
     const got = async (raw, wire) => {

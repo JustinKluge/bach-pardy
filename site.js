@@ -17,14 +17,15 @@ const Buzz = (() => {
     const t = Link.now(); let g = guests.get(m.from);
     if (m.t === 'bye') { guests.delete(m.from); return changed(); }
     if (g?.away) { g.away = false; changed(); }
-    if (!g && m.t !== 'hi' && m.t !== 'buzz') return;      // a buzz introduces its phone too, in case the laptop has just reloaded
+    if (!g && !['hi', 'buzz', 'cap', 'sheet'].includes(m.t)) return;      // a buzz introduces its phone too, in case the laptop has just reloaded
     if (m.t === 'hi' || !g) {
       const fresh = !g, pick = m.pick || 0;
       if (fresh) guests.set(m.from, g = { id: m.from, pick: -1 });
       const name = String(m.name || 'Player').trim().slice(0, 14) || 'Player', was = g.name + '|' + g.team;
       if (pick > g.pick) { g.pick = pick; g.team = Math.max(0, m.team | 0); } g.name = name; g.lag = Math.min(2000, Math.max(0, +m.lag || 0)); g.seen = t;
-      if (m.t === 'hi') link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed();
+      if (m.t === 'hi') link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed(); if (m.t === 'hi') Buzz.onhi?.(g);
     }
+    if (m.t === 'cap' || m.t === 'sheet') { g.seen = t; Buzz.onpaper?.(g, m); }
     // The phone says when the button went down, on the laptop's clock; never trust more than a second and a half of delay
     if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, m.boot && m.boot !== boot ? t : Math.min(t, Math.max(+m.at || t, t - 1500)), m.k); if (said) link.send({ t: 'say', to: m.from, ...said }); }
   };
@@ -42,7 +43,7 @@ const Buzz = (() => {
   if (tabs) tabs.onmessage = e => { if (e.data !== boot && link) { link.close(); link = null; Buzz.onmoved?.(); } };
   const qr = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); const k = q.getModuleCount(); let d = ''; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`; return `<svg class="qr" viewBox="0 0 ${k + 6} ${k + 6}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; };
   return {
-    start, guests, qr, active, lost: false, onpress: null, onchange: null, onlost: null, onmoved: null, key, names: () => link?.names() || [], kick: () => link?.kick(),
+    start, guests, qr, active, lost: false, onpress: null, onchange: null, onlost: null, onmoved: null, onhi: null, onpaper: null, to: (id, m) => link?.send({ ...m, to: id }), key, names: () => link?.names() || [], kick: () => link?.kick(),
     get code() { return code; }, get wires() { return wires; }, get routes() { return link?.routes || 0; }, get url() { return `${base}buzz.html#${code}`; }, get plain() { return `${base}buzz.html`.replace(/^https?:\/\//, ''); }, get hostUrl() { return `${base}index.html#host-${key}`; },
     team: i => [...guests.values()].filter(g => g.team === i),
     show(s) { const j = JSON.stringify(s); if (j === last) return; last = j; state = s; n++; cast(); },
