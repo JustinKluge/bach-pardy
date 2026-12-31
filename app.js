@@ -50,6 +50,7 @@ const game = () => { const g = clone(read('game') || {}); g.round ||= 1; g.tiles
 const plain = (i, g = game()) => { let s = g.adj[i] || 0; for (const [id, t] of Object.entries(g.tiles)) s += (t.marks?.[i] || 0) * (t.bet ?? base(id)?.value ?? 0); return s; };
 const score = (i, g = game()) => plain(i, g) + (g.final.marks[i] || 0) * (g.final.bets[i] || 0);
 const started = (g = game()) => g.round > 1 || Object.keys(g.tiles).length > 0 || g.adj.some(Boolean);
+const fresh = () => !started() && ![...all.map(c => 'c-' + c.id), 'c-final'].some(read);      // nothing typed or played in this browser yet
 const top = r => VALUES[r][4];
 const full = () => setup().len !== 'quick';
 // Daily Doubles hide somewhere new every game: one in round one, two in round two (two in a one-round game).
@@ -182,7 +183,7 @@ const V = {
         <div class="pair"><div><h3>When the music plays</h3>${seg('tunes', tunes, [['all', 'Every clue'], ['final', 'Final round only'], ['off', 'Off']])}</div>
         <div><h3>Announcer</h3>${seg('speak', speak, [['intro', 'Intro only'], ['all', 'Intro and clues'], ['off', 'Off']])}</div></div></div></details></div>
       <div class="cta">${on ? btn('resume', 'Resume the show', 'class="go"') + btn('start', view.sure ? 'Tap again to clear the scores' : 'New game') : btn('start', 'Start the show', 'class="go"')}${window.Buzz ? btn('join', `Phone buzzers<b class="n">${phones() || ''}</b>`) : ''}${btn('edit', 'Clues and answers')}${btn('host', 'Host card')}${btn('how', 'How to play')}<claude-share></claude-share></div>
-      <p class="note">${view.hear && s.music ? "Playing now. Can't hear it? Turn up the volume, and check that this tab isn't muted." : blank ? `${blank} answers are still blank. Those clues still work: the right person answers out loud.` : 'Every clue has an answer.'}${window.Cloud?.on ? ` <span class="cloud-say">${esc(cloudText())}</span>` : window.Backup && !HOST_KEY && !small && fresh() ? ` Already set it up on another computer? ${btn('copyin', 'Get it from there', 'class="link"')}` : ''}</p>
+      <p class="note">${view.hear && s.music ? "Playing now. Can't hear it? Turn up the volume, and check that this tab isn't muted." : blank ? `${blank} answers are still blank. Those clues still work: the right person answers out loud.` : 'Every clue has an answer.'}${window.Cloud?.on ? ` <span class="cloud-say">${esc(cloudText())}</span>` : window.Cloud && fresh() ? ' Already set it up on another device? Open your private link here.' : ''}</p>
     </div>${art()}</div>`;
   },
   join() {
@@ -255,9 +256,8 @@ const V = {
   edit() {
     const tab = view.tab || CATS[0].id, c = CATS.find(x => x.id === tab), rows = c ? VALUES[c.round].map(v => c.id + '-' + v) : ['final'];
     const tabs = r => catsOf(r).map(x => btn('tab', esc(catName(x)), `data-id="${x.id}" aria-pressed="${x.id === tab}"`)).join('');
-    return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type${window.Cloud?.on ? ' and goes to all your devices' : window.Backup ? ', in this browser on this computer' : ''}. Leave an answer blank and that clue is answered out loud instead.</p>
-      ${window.Cloud ? cloudBox() : ''}${window.Backup && !HOST_KEY ? !window.Cloud || copying || view.load ? backupBox() : `<details class="move" id="other" ${view.other ? 'open' : ''}><summary>Copy with a code, or keep a backup file</summary>${backupBox()}</details>` : ''}
-      <details class="move" ${view.text ? 'open' : ''}><summary>Move clues between copies of the game</summary><div><p>Copies every clue, answer and category name you've changed, and the team names. Photos and videos don't move, so add those again.</p>${btn('copyall', 'Copy my clues')}<label>Paste clues from another copy<textarea id="move" rows="2" placeholder="BACHPARDY ...">${esc(view.text || '')}</textarea></label></div></details>
+    return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type${window.Cloud?.on ? ' and goes to all your devices' : window.Buzz ? ', in this browser on this computer' : ''}. Leave an answer blank and that clue is answered out loud instead.</p>
+      ${window.Cloud ? cloudBox() : ''}
       <div class="tabs"><span>Round one</span>${tabs(1)}<span>Round two</span>${tabs(2)}<span>Final</span>${btn('tab', 'Final round', `data-id="final" aria-pressed="${tab === 'final'}"`)}</div>
       <section>${c ? `<label>Category name<input id="name-${c.id}" data-name="${c.id}" value="${esc(catName(c))}" maxlength="28"></label>` : `<label>Final category<input id="f-name" data-clue="final" data-f="name" value="${esc(clueOf('final').name)}" maxlength="50"></label>`}
       ${rows.map(id => { const q = clueOf(id); return `<div class="q"><span class="num">${id === 'final' ? 'Final' : '$' + q.value}</span><label>Clue<textarea id="q-${id}" data-clue="${id}" data-f="q">${esc(q.q)}</textarea></label><label>Answer<textarea id="a-${id}" data-clue="${id}" data-f="a" placeholder="${esc(q.hint || q.live || 'What is ...?')}" >${esc(q.a)}</textarea></label>
@@ -266,50 +266,20 @@ const V = {
   host() { return hostCard(); }
 };
 
-/* ---------- One file with everything, to move to another computer or keep as a backup (party website only) ---------- */
-const everything = () => { const o = {}; for (const k of ['setup', 'game', ...all.map(c => 'c-' + c.id), 'c-final', ...CATS.map(c => 'n-' + c.id)]) { const v = read(k); if (v) o[k] = v; } return o; };
-const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const savedAt = () => { try { return +localStorage.getItem('bz:saved') || 0; } catch { return 0; } };
-const inside = m => { const n = k => m.list.filter(x => x.kind === k).length, clues = Object.entries(m.docs || {}).filter(([k, v]) => k.startsWith('c-') && (v.a?.trim() || v.q || v.p)).length; return [some(clues, 'clue'), n('photo') && some(n('photo'), 'photo'), n('video') && some(n('video'), 'video'), n('music') && some(n('music'), 'music file')].filter(Boolean).join(', '); };
-// Put clues, settings and scores that came from elsewhere into this game. A copy says when each clue was last changed (ts), and then the newer one wins.
-const takeIn = m => {
-  const D = m.docs || {}, ts = m.ts, has = new Set(m.list.map(x => x.id)), busy = started(), str = (x, n) => typeof x === 'string' ? x.slice(0, n) : undefined; let newer = 0;
-  for (const [k, d] of Object.entries(D)) {
-    const id = k.slice(2), clue = k.startsWith('c-') && base(id); if (!d || typeof d !== 'object' || !(clue || (k.startsWith('n-') && CATS.some(c => c.id === id)))) continue; const mine = read(k); if (ts && mine && mem[k].t > ts[k]) { newer += clue ? 1 : 0; continue; }
-    if (!clue) { if (str(d.name, 28)) save(k, { name: str(d.name, 28) }, ts?.[k]); continue; }
-    const o = { ...(mine || {}) }; for (const f of ['q', 'a', 'name']) if (str(d[f], 600) !== undefined) o[f] = str(d[f], 600); if (d.p && has.has(d.p)) { o.p = String(d.p); o.k = d.k === 'video' ? 'video' : ''; } else if (ts && !d.p) o.p = o.k = ''; save(k, o, ts?.[k]);
-  }
-  const s = D.setup; if (s && !busy) { const t = Array.isArray(s.teams) ? s.teams.filter(x => typeof x === 'string' && x.trim()).slice(0, 6).map(x => x.slice(0, 24)) : []; tweak({ ...s, teams: t.length >= 2 ? t : setup().teams }); } else if (s) { const { teams, len, ...rest } = s; tweak(rest); }
-  if (D.game && !busy && typeof D.game.tiles === 'object' && Array.isArray(D.game.adj || [])) { save('game', D.game); lastScores = []; past.length = 0; paused = null; }
-  try { localStorage.removeItem(SPOT); } catch { /* storage off */ } useSound(); return { newer, stayed: busy && !!(D.game || s) };
-};
-const noRoom = err => /quota/i.test(err?.name + err?.message);
+const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /* ---------- The same game on every device, through the owner's private GitHub repository (party website only) ---------- */
 const noteTune = (slot, name) => { if (window.Cloud) save('m-' + slot, name ? { p: Cloud.music(slot, true), name: String(name).slice(0, 80) } : { p: Cloud.music(slot, false) }); };
+const share = e => e.total > 1e6 ? `${Math.floor(e.got / 1e6)} of ${Math.ceil(e.total / 1e6)} MB` : `${Math.floor(e.got / (e.total || 1) * 100)}%`;
 const cloudText = () => { const c = window.Cloud, p = c.part; return p ? `${c.text}: ${share({ got: Math.min(p.got, p.total), total: p.total })}${p.left > 1 ? `, then ${p.left - 1} more` : ''}.` : c.broken && view.n === 'setup' ? 'Saving to your other devices has stopped. Open Clues and answers to fix it.' : c.text === 'Saved.' ? `Saved to all your devices${c.at ? ', ' + when(c.at) : ''}.` : c.text; };
 const cloudBar = () => { const p = window.Cloud?.part; return p ? `<i style="--p:${Math.min(1, p.got / (p.total || 1))}"></i>` : ''; };
 const cloudSay = () => { for (const t of $$('.cloud-say')) t.textContent = cloudText(); const b = $('.cloud-bar'); if (b) { b.innerHTML = cloudBar(); b.hidden = !window.Cloud.part; } if (view.n === 'edit' && window.Cloud.on && window.Cloud.broken !== !!$('#cloudkey') && !typing() && !view.busy) keep(); };
 const cloudBox = () => {
   const c = window.Cloud, away = 'target="_blank" rel="noopener"', name = c.repo.split('/')[1];
   const steps = `<ol><li>Make a <b>private</b> repository called <b>${esc(name)}</b> on GitHub. <a ${away} href="https://github.com/new?name=${esc(name)}&visibility=private">Open GitHub</a></li><li>Make an access key. <a ${away} href="https://github.com/settings/personal-access-tokens/new?name=Bach-Pardy+saves&description=Lets+the+party+game+save+to+${esc(name)}&expires_in=90&contents=write">Open the key page</a><br>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b>${esc(name)}</b>. Press <b>Generate token</b>, then copy the key.</li><li>Paste the key here:</li></ol><div class="row"><input id="cloudkey" aria-label="Access key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..." ${view.busy ? 'disabled' : ''}>${btn('cloudgo', view.busy ? 'Checking...' : 'Connect', `class="go" ${view.busy ? 'disabled' : ''}`)}${c.on ? '' : btn('cloudset', 'Cancel')}</div><p class="cloud-err" role="status">${esc(view.cloudErr || '')}</p>`;
-  if (!c.on) return `<section class="backup"><h2>Have it on all your devices</h2>${view.cloud ? steps : `<p class="note">Save once, and your clues, photos, videos and settings show up on every device you link. No password. It takes about five minutes to set up.</p><div class="row">${btn('cloudset', 'Set it up', 'class="go"')}</div>`}</section>`;
-  return `<section class="backup"><h2>On all your devices</h2><p class="cloud-say" role="status">${esc(cloudText())}</p><div class="copy-bar cloud-bar" ${c.part ? '' : 'hidden'}>${cloudBar()}</div>${c.broken ? steps : ''}
+  if (!c.on) return `<section class="cloud"><h2>Have it on all your devices</h2>${view.cloud ? steps : `<p class="note">Save once, and your clues, photos, videos and settings show up on every device you link. No password. It takes about five minutes to set up.</p><p><b>Already set it up on another device?</b> Open your private link here instead. On that device it's under <b>Add another device</b>.</p><div class="row">${btn('cloudset', 'Set it up', 'class="go"')}</div>`}</section>`;
+  return `<section class="cloud"><h2>On all your devices</h2><p class="cloud-say" role="status">${esc(cloudText())}</p><div class="cloud-bar" ${c.part ? '' : 'hidden'}>${cloudBar()}</div>${c.broken ? steps : ''}
     ${view.link ? `<div class="linkbox">${Buzz.qr(c.link())}<div><p><b>Open this once on each device.</b> Scan it with a phone, or copy the link and send it to yourself.</p><p class="note">Anyone with it can see and change your answers, so don't send it to players.</p><div class="row">${btn('cloudcopy', 'Copy the private link', 'class="go"')}${btn('cloudlink', 'Hide')}</div></div></div>` : `<div class="row">${btn('cloudlink', 'Add another device', 'class="go"')}${btn('cloudoff', view.sureoff ? 'Tap again to turn it off here' : 'Turn off on this device')}</div>`}</section>`;
-};
-
-/* ---------- Copy straight to another computer, or keep a file (party website only) ---------- */
-let copying = null; const share = e => e.total > 1e6 ? `${Math.floor(e.got / 1e6)} of ${Math.ceil(e.total / 1e6)} MB` : `${Math.floor(e.got / (e.total || 1) * 100)}%`;
-const bar = () => copying?.part ? `<i style="--p:${Math.min(1, copying.part.got / (copying.part.total || 1))}"></i>` : '';
-const copySay = () => { const t = $('.copy-say'), b = $('.copy-bar'); if (t) t.textContent = copying?.text || ''; if (b) { b.innerHTML = bar(); b.hidden = !copying?.part; } };
-const fresh = () => !started() && !Object.keys(everything()).some(k => /^[cn]-/.test(k));
-const backupBox = () => {
-  const m = view.load, at = savedAt(), newer = at && Object.keys(everything()).some(k => k !== 'game' && k !== 'setup' && mem[k]?.t > at), c = copying, where = location.href.replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/(index\.html|\/)$/, '').replace(/\/$/, ''), told = `<p class="copy-say" role="status">${esc(c?.text || '')}</p><div class="copy-bar" ${c?.part ? '' : 'hidden'}>${bar()}</div>`;
-  if (c?.way === 'out') return `<section class="backup"><h2>Copy to another computer</h2>${c.code ? `<ol><li>On the other computer, open <b>${esc(where)}</b></li><li>Press <b>Clues and answers</b>, then <b>Get it from another computer</b></li><li>Type this code:</li></ol><p class="copy-code" aria-label="Code ${c.code.split('').join(' ')}">${c.code}</p>` : ''}${told}<div class="row">${btn('copystop', c.done ? 'Close' : 'Stop', c.done ? 'class="go"' : '')}</div></section>`;
-  if (c?.way === 'in') return `<section class="backup"><h2>Get it from another computer</h2><p class="note">On the computer that has your game, open <b>Clues and answers</b> and press <b>Copy to another computer</b>. Then type the code it shows.</p><div class="row"><input id="copycode" aria-label="Code from the other computer" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDEF" value="${esc(c.code)}" ${c.busy ? 'disabled' : ''}>${c.busy ? '' : btn('copygo', c.done ? 'Get it again' : 'Get it', c.done ? '' : 'class="go"')}${btn('copystop', c.done ? 'Close' : 'Cancel', c.done ? 'class="go"' : '')}</div>${told}</section>`;
-  return `<section class="backup"><h2>${m ? 'Load a saved file' : 'Use this game on another computer'}</h2>${m ? `<p><b>This file has ${inside(m)}.</b> Saved ${esc(when(m.at))}.</p><p class="note">Clues in it replace the same clues here. Anything else you've added on this computer stays. Teams, theme and sounds come from the file${m.docs?.game ? started() ? ". You have a game going here, so its scores won't change" : ', and so do its scores' : ''}.</p><div class="row">${btn('loadgo', 'Load it', 'class="go"')}${btn('loadno', 'Cancel')}</div>`
-    : `<p class="note">Copies everything straight across: clues, answers, photos, videos, teams, settings and scores. Have the game open on both computers.</p><div class="row">${btn('copyout', 'Copy to another computer', 'class="go"')}${btn('copyin', 'Get it from another computer')}</div>
-      <details class="asfile" id="asfile" ${view.asfile ? 'open' : ''}><summary>Or keep a backup file</summary><div class="row">${btn('saveall', 'Save everything to a file')}<label class="file">Load a saved file<input type="file" id="loadall" data-load="1"></label></div>${at ? `<p class="note">Last saved ${esc(when(at))}.${newer ? " <b>You've changed clues since then.</b>" : ''}</p>` : ''}</details>`}</section>`;
 };
 
 /* ---------- The host's own card: answers in private, and the whole show from a phone ---------- */
@@ -374,7 +344,7 @@ const patch = () => {
   f.outerHTML = floor(); card.className = `card ${view.stage} ${view.up ? 'up' : ''}`; const cue = $('.cue'); if (cue) cue.innerHTML = note(view);
   $('[data-main]')?.focus({ preventScroll: true }); after();
 };
-const go = (n, more = {}) => { app.classList.remove('still', 'sending'); $('#say').textContent = ''; hush(); clock.stop(); Voice.stop(); if (SHOW.includes(n)) paused = null; else if (SHOW.includes(view.n)) paused = view; view = { n, ...more }; if (n !== 'edit' && copying) { copying = null; Move.close(); } if (SHOW.includes(n)) presenting = true; render(); if (!SHOW.includes(n)) scrollTo(0, 0); };
+const go = (n, more = {}) => { app.classList.remove('still', 'sending'); $('#say').textContent = ''; hush(); clock.stop(); Voice.stop(); if (SHOW.includes(n)) paused = null; else if (SHOW.includes(view.n)) paused = view; view = { n, ...more }; if (SHOW.includes(n)) presenting = true; render(); if (!SHOW.includes(n)) scrollTo(0, 0); };
 const rescore = () => {
   if (['board', 'scores', 'round'].includes(view.n)) return keep(); if ($('.floor .pods')) { $('.floor').outerHTML = floor(); countPods(); }
   const f = $('[data-final]'); if (f) f.textContent = cash(score(+f.dataset.final)); publish(); window.Buzz?.show(phoneState());
@@ -611,21 +581,6 @@ const A = {
   },
   full: () => { const e = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : Promise.reject(new Error('no'))).catch(() => say("Full screen isn't available here. Try Control-Command-F.")); },
   // Editor
-  saveall: async () => {
-    say('Packing everything...', 60000);
-    try {
-      const { file, list, lost } = await Backup.pack(everything()), a = document.createElement('a'), d = new Date(), two = n => String(n).padStart(2, '0'); a.href = URL.createObjectURL(file); a.download = `Bach-Pardy ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}.bachpardy`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 600000);
-      try { localStorage.setItem('bz:saved', Date.now()); } catch { /* storage off */ } view.asfile = true; keep(); say(`Saved to your Downloads folder: ${inside({ list, docs: everything() })}, ${Math.max(1, Math.round(file.size / 1e6))} MB.${lost ? ` ${some(lost, 'photo or video', 'photos or videos')} could not be found and ${lost === 1 ? 'is' : 'are'} not in it.` : ''}`, 9000);
-    } catch (err) { console.warn(err); say("That didn't work. Free up some space on this computer and try again.", 7000); }
-  },
-  loadno: () => { view.load = null; keep(); },
-  loadgo: async () => {
-    const m = view.load; if (!m || view.busy) return; view.busy = true; const v = view;
-    try {
-      await Backup.unpack(m, (i, n) => say(`Loading ${i} of ${n}. Keep this page open...`, 120000)); takeIn(m); for (const x of m.list) if (x.kind === 'music') noteTune(x.slot, x.name);
-      try { localStorage.setItem('bz:saved', Date.now()); } catch { /* storage off */ } v.load = null; if (view.n === 'edit') keep(); say(`Done. ${inside(m)} loaded.`, 6000);
-    } catch (err) { console.warn(err); say(noRoom(err) ? 'There is not enough room on this computer for those videos. Nothing was changed.' : "That didn't work. Nothing was changed.", 8000); } finally { v.busy = false; }
-  },
   cloudset: () => { view.cloud = !view.cloud; view.cloudErr = ''; keep(); $('#cloudkey')?.focus(); },
   cloudgo: async () => {
     const v = view, k = $('#cloudkey')?.value || ''; if (v.busy) return; v.busy = true; v.cloudErr = ''; keep();
@@ -634,27 +589,6 @@ const A = {
   cloudlink: () => { view.link = !view.link; keep(); },
   cloudcopy: async () => { try { await navigator.clipboard.writeText(Cloud.link()); say('Copied. Open it once on your other device.', 5000); } catch { say("Couldn't copy it. Scan the code instead."); } },
   cloudoff: () => { if (!view.sureoff) { view.sureoff = true; keep(); const v = view; setTimeout(() => { if (view === v && v.sureoff) { v.sureoff = false; if (!typing()) keep(); } }, 4000); return; } view.sureoff = false; Cloud.off(); keep(); say('Turned off here. This device keeps its copy.', 5000); },
-  copyout: async () => {
-    const c = copying = { way: 'out', code: '', text: 'Getting a code...' }; keep(); awake();
-    const code = await Move.give(() => { const docs = everything(); return { docs, ts: Object.fromEntries(Object.keys(docs).map(k => [k, mem[k].t])) }; }, e => { if (copying !== c) return; if (e.s === 'done') { c.done = true; c.part = null; c.text = e.missing ? 'The clues are across, but some photos or videos are not. See the other computer.' : "Done. It's all on the other computer."; if (!typing()) return keep(); } else { c.done = false; if (e.s === 'files') c.part = e; c.text = e.s === 'files' ? `Copying photos and videos: ${share(e)}. Keep both computers open.` : 'Found the other computer. Copying...'; } copySay(); }).catch(err => { console.warn(err); return null; });
-    if (copying !== c) return; if (!code) { copying = null; keep(); return say("That didn't work. Check the internet, then try again."); } c.code = code; c.text = 'Waiting for the other computer...'; keep();
-  },
-  copyin: () => { copying = { way: 'in', code: '', text: '' }; if (view.n === 'edit') keep(); else go('edit'); $('#copycode')?.focus(); },
-  copygo: async () => {
-    const c = copying; if (c?.way !== 'in' || c.busy) return; const code = Move.clean(c.code); if (code.length !== 6) { c.text = 'The code has six letters.'; return copySay(); }
-    c.busy = true; c.done = false; c.part = null; c.text = 'Looking for the other computer...'; keep(); awake();
-    try {
-      const { m, missing } = await Move.take(code, e => { if (copying !== c) return; c.part = e; c.text = `Copying photos and videos: ${share(e)}. Keep both computers open.`; copySay(); });
-      await Backup.unpack(m); for (const x of m.list) if (x.kind === 'music') noteTune(x.slot, x.name); const { newer, stayed } = takeIn(m); c.done = !missing; c.text = `${missing ? 'Almost.' : 'Done.'} Copied ${inside(m)}.${newer ? ` ${some(newer, 'clue was', 'clues were')} newer here, so ${newer === 1 ? 'it' : 'they'} stayed.` : ''}${stayed ? ' You have a game going here, so its teams and scores stayed.' : ''}${missing ? ` ${some(missing, 'photo or video', 'photos or videos')} didn't make it, because the computers couldn't connect directly. Put both on the same Wi-Fi, then press Get it once more.` : ''}`; await Move.done(missing);
-    } catch (err) { if (err.stopped) return; console.warn(err); Move.close(); c.text = err.message === 'nobody' ? "Couldn't find that code. Check the letters, and that the other computer still shows them." : noRoom(err) ? 'There is not enough room on this computer for those videos.' : "That didn't work. Try again."; }
-    c.busy = false; c.part = null; if (copying === c && view.n === 'edit') keep();
-  },
-  copystop: () => { copying = null; Move.close(); keep(); },
-  copyall: async () => {
-    const out = {}; for (const c of [...all, { id: 'final' }]) { const v = read('c-' + c.id); if (v) { const { p, k, ...rest } = v; out['c-' + c.id] = rest; } } for (const c of CATS) { const v = read('n-' + c.id); if (v) out['n-' + c.id] = v; }
-    const text = 'BACHPARDY ' + JSON.stringify({ v: 1, docs: out, teams: setup().teams });
-    try { await navigator.clipboard.writeText(text); say('Copied. Open the other copy, come to this page there, and paste.'); } catch { view.text = text; keep(); $('#move')?.select(); say('Copy the selected text.'); }
-  },
   tab: d => go('edit', { tab: d.id }),
   nopic: d => { save('c-' + d.id, { ...(read('c-' + d.id) || {}), p: '', k: '' }); keep(); },
   reset: d => { const b = base(d.id); save('c-' + d.id, { q: b.q, a: b.a, p: '', k: '', ...(d.id === 'final' ? { name: b.name } : {}) }); keep(); say('Back to the original clue'); }
@@ -666,16 +600,6 @@ const canPlay = f => new Promise((ok, no) => {
   const v = document.createElement('video'), url = URL.createObjectURL(f), bad = () => { clearTimeout(t); URL.revokeObjectURL(url); no(new Error("This browser can't play that video. Save it as an MP4 and try again.")); }, t = setTimeout(bad, 20000);
   v.muted = true; v.preload = 'auto'; v.onerror = bad; v.onloadeddata = () => { if (!v.videoWidth) return bad(); clearTimeout(t); URL.revokeObjectURL(url); ok(); }; v.src = url;
 });
-const moveIn = text => {
-  const at = text.indexOf('{'); if (!/^\s*BACHPARDY/.test(text) || at < 0) return; let m; try { m = JSON.parse(text.slice(at)); } catch { return; }
-  const str = x => typeof x === 'string' ? x.slice(0, 600) : undefined; let n = 0;
-  for (const [k, v] of Object.entries(m.docs || {})) {
-    const id = k.slice(2); if (!v || typeof v !== 'object') continue;
-    if (k.startsWith('c-') && base(id)) { const o = { ...(read(k) || {}) }; for (const f of ['q', 'a', 'name']) if (str(v[f]) !== undefined) o[f] = str(v[f]); save(k, o); n++; } else if (k.startsWith('n-') && CATS.some(c => c.id === id) && str(v.name)) { save(k, { name: str(v.name).slice(0, 28) }); n++; }
-  }
-  if (Array.isArray(m.teams) && !started() && m.teams.length >= 2 && m.teams.length <= 6 && m.teams.every(str)) tweak({ teams: m.teams.map(t => t.slice(0, 24)) });
-  keep(); say(n ? `Done. ${n} ${n === 1 ? 'change' : 'changes'} brought in.` : 'Nothing to bring in: that copy has no changes yet.');
-};
 app.addEventListener('click', e => {
   const s = e.target.closest('[data-send]'), b = e.target.closest('[data-act]');
   if (s?.dataset.send === 'reopen' || s?.dataset.send === 'undo') view.fix = false;
@@ -684,22 +608,19 @@ app.addEventListener('click', e => {
   if (b && !b.disabled) A[b.dataset.act](b.dataset);
 });
 app.addEventListener('focusout', () => setTimeout(() => { if (view.n === 'host' && view.stale && !typing()) { view.stale = false; render(); } }, 450));
-app.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('.edit details[id]')) { view[d.id] = d.open; return; } if (!d.matches?.('.setup details')) return; const was = view[d.id]; view[d.id] = d.open; if (d.open && !was) d.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, true);
+app.addEventListener('toggle', e => { const d = e.target; if (!d.matches?.('.setup details')) return; const was = view[d.id]; view[d.id] = d.open; if (d.open && !was) d.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, true);
 app.addEventListener('input', e => {
   const d = e.target.dataset, v = e.target.value;
   if (d.team != null) { const s = setup(); tweak({ teams: s.teams.map((t, i) => i === +d.team ? v : t) }); }
   if (d.name) save('n-' + d.name, { name: v });
-  if (e.target.id === 'move' && !view.text) return moveIn(v);
   if (d.clue) save('c-' + d.clue, { ...(read('c-' + d.clue) || {}), [d.f]: v });
   if (e.target.id === 'ddbet' || e.target.id === 'fbet') view.bet = v;
-  if (e.target.id === 'copycode' && copying) { copying.code = e.target.value = Move.clean(v); }
   if (e.target.id.startsWith('h-')) draft[e.target.id] = v;
 });
 app.addEventListener('change', async e => {
   const d = e.target.dataset;
   if (d.team != null && !e.target.value.trim()) { e.target.value = 'Team ' + (+d.team + 1); e.target.dispatchEvent(new Event('input', { bubbles: true })); }
-  const f = (d.photo || d.own || d.load) && e.target.files[0]; if (!f) return;
-  if (d.load) { try { view.load = await Backup.look(f); keep(); } catch (err) { console.warn(err); e.target.value = ''; say(err.message, 7000); } return; }
+  const f = (d.photo || d.own) && e.target.files[0]; if (!f) return;
   if (d.own) {
     try { const kept = await Sound.keepOwn(d.own, f); noteTune(d.own, f.name); useSound(); say(kept ? 'Got it. Playing your file.' : "Playing your file. This browser can't keep it, so choose it again next time."); listen(d.own, 9000); } catch { keep(); say("That file doesn't play here. Try an MP3."); }
     return;
@@ -719,7 +640,7 @@ app.addEventListener('change', async e => {
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const field = /INPUT|TEXTAREA/.test(e.target.tagName), k = e.key.toLowerCase();
-  if (field) { if (e.key === 'Enter' && e.target.id === 'copycode') A.copygo(); if (e.key === 'Enter' && e.target.id === 'cloudkey') A.cloudgo(); if (e.key === 'Enter' && e.target.id === 'ddbet') A.next(); if (e.key === 'Enter' && e.target.id === 'fbet') A.fbet({}); return; }
+  if (field) { if (e.key === 'Enter' && e.target.id === 'cloudkey') A.cloudgo(); if (e.key === 'Enter' && e.target.id === 'ddbet') A.next(); if (e.key === 'Enter' && e.target.id === 'fbet') A.fbet({}); return; }
   if (view.n === 'host' || e.repeat) return;
   if (k === 'escape') { if (view.menu) return A.menu(); if (['how', 'edit'].includes(view.n)) return go('setup'); return; }
   if (k === 'p' && media()) return A.media({ m: media() === 'photo' ? 'big' : 'toggle' });
