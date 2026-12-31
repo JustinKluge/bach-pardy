@@ -285,6 +285,8 @@ const cloudBox = () => {
 /* ---------- The host's own card: answers in private, and the whole show from a phone ---------- */
 const spot = v => v?.n === 'intro' ? 'intro' : [v?.n, v?.id, v?.stage, v?.i, v?.k, v?.step].map(x => x ?? '').join('|');   // where the show is
 const outbox = []; const draft = {}; let sent = null;
+// While the host is typing in a box the card is not redrawn, but the scores on it still have to be right
+const freshen = () => { const t = document.createElement('template'); t.innerHTML = hostCard(); for (const q of ['.fixes .num', '.strip']) { const now = $$(q), next = $$(q, t.content); if (now.length === next.length) now.forEach((e, i) => { if (e.innerHTML !== next[i].innerHTML) e.innerHTML = next[i].innerHTML; }); } for (const e of $$('.fixes input')) e.placeholder = $('#' + e.id, t.content)?.placeholder ?? e.placeholder; };
 const send = (act, d = {}) => {
   const id = sent = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   outbox.push({ id, to: remote?.by || '', at: spot(remote), act, d }); if (outbox.length > 40) outbox.shift();
@@ -717,7 +719,7 @@ window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.
       first = false; publish.last = ''; publish();
       try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('bp:')) { const id = k.slice(3); read(id); if (mem[id] && mem[id].t > (seen[id] || 0)) put(id, mem[id]); } } } catch { /* storage off */ }
     }
-    if (view.n === 'host') { if (moved || changed) { const a = document.activeElement?.id || ''; if (a.startsWith('h-') && view.at === spot(remote)) view.stale = true; else { view.at = spot(remote); view.stale = false; render(); } } }
+    if (view.n === 'host') { if (moved || changed) { const a = document.activeElement?.id || ''; if (a.startsWith('h-') && view.at === spot(remote)) { view.stale = true; freshen(); } else { view.at = spot(remote); view.stale = false; render(); } } }
     else if (changed && !typing() && (['setup', 'edit', 'board'].includes(view.n))) { lastScores = []; keep(); }
   }, err => console.warn('live saving is off', err));
   if (view.n === 'host') render();
