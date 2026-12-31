@@ -80,5 +80,5 @@ const Link = (() => {
     const ev = [[document, 'visibilitychange'], [document, 'resume'], [window, 'online'], [window, 'pageshow'], [window, 'focus']]; for (const [t, n] of ev) t.addEventListener(n, wake); navigator.connection?.addEventListener?.('change', wake);
     return { me, send, tell, status, quiet, kick, names: () => wires.map(w => ({ name: w.name, up: w.up || !!w.ready })), routes: wires.length, close() { shut = true; clearInterval(tick); for (const w of waiting.values()) clearInterval(w.timer); wires.forEach(w => w.close()); for (const [t, n] of ev) t.removeEventListener(n, wake); navigator.connection?.removeEventListener?.('change', wake); } };
   };
-  return { open, now, rnd, VER };
+  return { open, now, rnd, VER, peer: SET.peer };
 })();
