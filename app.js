@@ -267,28 +267,34 @@ const spot = v => v?.n === 'intro' ? 'intro' : [v?.n, v?.id, v?.stage, v?.i, v?.
 const outbox = []; const draft = {}; let sent = null;
 const send = (act, d = {}) => {
   const id = sent = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-  outbox.push({ id, to: remote?.by || '', at: spot(remote), act, d }); if (outbox.length > 8) outbox.shift();
+  outbox.push({ id, to: remote?.by || '', at: spot(remote), act, d }); if (outbox.length > 40) outbox.shift();
   put('cmd', { q: outbox, t: Date.now() });
   app.classList.add('sending'); setTimeout(() => { if (view.n === 'host' && sent === id && remote?.ack !== id) { app.classList.remove('sending'); say("The TV didn't answer. Is the game still open on the laptop?"); } }, 5000);
 };
 const hostCard = () => {
-  const L = remote, s = setup(), g = game(), go2 = (act, label, extra = '') => `<button type="button" data-send="${act}" ${extra}>${label}</button>`, wrap = (body, main = L?.p) => `<div class="host"><header><b>Host card</b>${btn('setup', 'Leave')}</header>${body}${main ? go2('next', main[1], 'class="go"') : ''}</div>`;
+  const L = remote, s = setup(), g = game(), go2 = (act, label, extra = '') => `<button type="button" data-send="${act}" ${extra}>${label}</button>`, wrap = (body, main = L?.p) => `<div class="host"><header><b>Host card</b><span>${L && SHOW.includes(L.n) && db ? btn('hfix', view.fix ? 'Done' : 'Fix scores', `aria-pressed="${!!view.fix}"`) : ''}${btn('setup', 'Leave')}</span></header>${body}${main ? go2('next', main[1], 'class="go"') : ''}</div>`;
   if (window.Buzz && !HOST_KEY) return wrap(`<div class="wait"><h2 class="call">Your phone is the host card</h2>${view.show ? `${Buzz.qr(Buzz.hostUrl)}<p>Scan this with your own phone, then press <b>Start the show</b> here.</p>` : `<p>Your phone shows every answer in private and runs the whole show.</p><p>Anyone who scans this code can see the answers, so do it before the TV is connected.</p>${btn('hostcode', 'Show my private code', 'class="go"')}`}</div>`, null);
   if (!db) return wrap(window.Buzz ? '<p class="wait">Connecting to the laptop...</p>' : '<p class="wait">Connecting... This card needs the internet, and you need to be signed in to the same Claude account as the laptop.</p>', null);
   if ((!L || !SHOW.includes(L.n)) && innerWidth > 700) return wrap('<div class="wait"><h2 class="call">Your phone is the host card</h2><ol><li>On your phone, open this same page, signed in to the same Claude account as here.</li><li>Tap <b>Use this phone as the host card</b>.</li><li>Come back here and press <b>Start the show</b>.</li></ol><p>Your phone shows every answer in private and runs the whole show, so you can stand up front and never touch the laptop.</p></div>', null);
   if (!L || !SHOW.includes(L.n)) return wrap('<p class="wait">Press <b>Start the show</b> on the laptop. This card wakes up by itself, and only you see the answers.</p>', null);
   const team = i => esc(s.teams[i]), line = s.teams.map((t, i) => `<span class="${g.ctl === i ? 'pick' : ''}">${esc(t)} <b>${cash(score(i, g))}</b></span>`).join('');
   const strip = `<div class="strip">${line}</div>`;
+  if (view.fix) {
+    const played = catsOf(g.round).some(c => VALUES[g.round].some(v => g.tiles[c.id + '-' + v]?.used));
+    return wrap(`<div class="fixes">${s.teams.map((t, i) => `<div><b>${esc(t)}</b><span class="num">${cash(score(i, g))}</span>${go2('adj', '−$100', `data-i="${i}" data-m="-100"`)}${go2('adj', '+$100', `data-i="${i}" data-m="100"`)}<label>Set to<input id="h-set-${i}" inputmode="numeric" autocomplete="off" value="${esc(draft['h-set-' + i] ?? '')}" placeholder="${score(i, g)}" aria-label="New score for ${esc(t)}"></label>${btn('hsign', '+/−', `data-i="${i}" aria-label="Make it negative or positive"`)}${btn('hset', 'Set', `data-i="${i}"`)}</div>`).join('')}</div>
+      ${L.n === 'board' ? `${L.un ? go2('undo', 'Undo the last clue') : ''}${played ? `<p class="note">Ruled a clue wrong? Tap it to change who got it. The TV shows that clue's answer while you do.</p><div class="mini">${catsOf(g.round).map(c => `<h2>${esc(catName(c))}</h2>`).join('')}${VALUES[g.round].map(v => catsOf(g.round).map(c => { const id = c.id + '-' + v; return g.tiles[id]?.used ? go2('reopen', '$' + v, `data-id="${id}" aria-label="Change ${esc(catName(c))} $${v}"`) : '<i></i>'; }).join('')).join('')}</div>` : ''}` : '<p class="note">To change the ruling on an earlier clue, go back to the board first, then open this again.</p>'}`, null);
+  }
   if (L.n === 'board') return wrap(`${strip}<p class="note">${g.ctl == null ? 'Tap the tile they pick.' : `${team(g.ctl)} picks. Tap their tile.`}</p><div class="mini">${catsOf(g.round).map(c => `<h2>${esc(catName(c))}</h2>`).join('')}${VALUES[g.round].map(v => catsOf(g.round).map(c => { const id = c.id + '-' + v; return g.tiles[id]?.used ? '<i></i>' : go2('open', '$' + v, `data-id="${id}" class="${g.dd.includes(id) ? 'dbl' : ''}" aria-label="${esc(catName(c))} $${v}"`); }).join('')).join('')}</div>${g.dd.some(id => base(id)?.cat.round === g.round && !g.tiles[id]?.used) ? '<p class="note">Only you can see it: the outlined tile is a Daily Double.</p>' : ''}`);
   if (L.n === 'dd') { const i = L.team, max = i == null ? 0 : Math.max(top(g.round), score(i, g)); return wrap(`${strip}<h2 class="call">Daily Double!</h2><div class="who-row">${s.teams.map((t, n) => go2('ddteam', esc(t), `data-i="${n}" aria-pressed="${n === i}"`)).join('')}</div>${i == null ? '' : `<label>${team(i)} can bet up to ${cash(max)}<input id="h-bet" type="number" inputmode="numeric" min="5" max="${max}" value="${esc(draft['h-bet'] ?? '')}" placeholder="${max / 2}"></label>${go2('ddgo', 'Show the clue', 'class="go" data-from="h-bet"')}`}`, null); }
   if (L.n === 'clue') {
     const c = clueOf(L.id), t = g.tiles[L.id] || {}, worth = cash(t.bet ?? c.value);
     const judge = L.stage === 'ring' ? `<h2 class="call">${L.who ? `${esc(L.who)}, ${team(L.ring)}` : `${team(L.ring)} is answering`}</h2><div class="judge">${go2('right', `Right<small>+${worth}</small>`, 'class="yes"')}${go2('wrong', `Wrong<small>−${worth}</small>`, 'class="no"')}</div>` : ['read', 'open'].includes(L.stage) && !L.solo ? `<p class="note">${L.stage === 'read' ? 'Read it out loud, then open the buzzers.' : L.up ? 'Time is up.' : 'Buzzers are open. Who rang in first?'}</p><div class="who-row">${s.teams.map((n, i) => t.marks?.[i] ? '' : go2('ring', esc(n), `data-i="${i}"`)).join('')}</div>` : '';
-    return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
+    const rule = L.stage === 'answer' ? `<p class="note">Who got it? Tap to change.</p><div class="rules">${s.teams.map((n, i) => L.solo && t.team !== i ? '' : `<div><b>${esc(n)}</b>${go2('mark', `+${worth}`, `class="yes" data-i="${i}" data-m="1" aria-pressed="${t.marks?.[i] === 1}"`)}${go2('mark', `−${worth}`, `class="no" data-i="${i}" data-m="-1" aria-pressed="${t.marks?.[i] === -1}"`)}</div>`).join('')}</div>` : '';
+    return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${rule}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
   }
   if (L.n === 'final') {
     const c = clueOf('final'), key = `<div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : esc(c.live)}</div>`;
-    if (L.stage === 'freveal') { const i = (g.final.order || finalists(g))[L.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1); return wrap(`${strip}${key}<h2 class="call">${team(i)}</h2>${L.step === 'ask' ? `${sheetOf(i, g).cap ? `<div class="key"><small>They wrote</small>${esc(sheetOf(i, g).text || 'Nothing at all')}</div>` : '<p class="note">Read out what they wrote.</p>'}<div class="judge">${go2('fjudge', 'Right', 'class="yes" data-m="1"')}${go2('fjudge', 'Wrong', 'class="no" data-m="-1"')}</div>` : L.step === 'bet' ? `<label>Their bet, up to ${cash(max)}<input id="h-fbet" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(draft['h-fbet'] ?? '')}" placeholder="0"></label>${go2('fbet', 'Show the score', 'class="go" data-from="h-fbet"')}` : ''}`, L.step === 'done' ? L.p : null); }
+    if (L.stage === 'freveal') { const i = (g.final.order || finalists(g))[L.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1); return wrap(`${strip}${key}<h2 class="call">${team(i)}</h2>${L.step === 'ask' ? `${sheetOf(i, g).cap ? `<div class="key"><small>They wrote</small>${esc(sheetOf(i, g).text || 'Nothing at all')}</div>` : '<p class="note">Read out what they wrote.</p>'}<div class="judge">${go2('fjudge', 'Right', 'class="yes" data-m="1"')}${go2('fjudge', 'Wrong', 'class="no" data-m="-1"')}</div>` : L.step === 'bet' ? `<label>Their bet, up to ${cash(max)}<input id="h-fbet" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(draft['h-fbet'] ?? '')}" placeholder="0"></label>${go2('fbet', 'Show the score', 'class="go" data-from="h-fbet"')}` : L.step === 'done' ? `<p class="note">Bet ${cash(g.final.bets[i] || 0)} and ${g.final.marks[i] > 0 ? 'won it' : 'lost it'}.</p>${go2('fredo', 'Fix this one', 'class="quiet"')}` : ''}`, L.step === 'done' ? L.p : null); }
     return wrap(`${strip}<p class="tag"><b>Final round</b> ${esc(c.name)}</p><p class="ask">${L.stage === 'fcat' ? 'Every team makes a bet. Then show the clue.' : esc(c.q)}</p>${L.note ? `<p class="note">${esc(L.note)}</p>` : ''}${L.stage === 'fcat' ? '' : key}${L.stage === 'frun' ? '<p class="note">The music is playing. 30 seconds.</p>' : ''}`);
   }
   if (L.n === 'chat') return wrap(`${strip}<p class="tag"><b>Contestant chat</b></p><p class="ask">${team(L.i)}: ${esc(CHAT[L.q?.[L.i % L.q.length] ?? 0])}</p>${go2('chatq', 'Different question')}`);
@@ -297,9 +303,10 @@ const hostCard = () => {
 
 /* ---------- Drawing ---------- */
 let ack = null;                                            // the last tap from the phone that this screen has dealt with
-const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', note: finalNote(), p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
+const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', note: finalNote(), un: v.n === 'board' && past.length > 0, p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
 const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
-const count = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } const f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
+const countPods = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } };
+const count = () => { countPods(); const g = game(), f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
 const SPOT = 'bach:spot', remind = () => { try { if (SHOW.includes(view.n)) localStorage.setItem(SPOT, JSON.stringify({ at: Date.now(), view: { ...view, keys: undefined, menu: false } })); } catch { /* storage off */ } };
 const after = () => { remind(); count(); tune(); publish(); window.Buzz?.show(phoneState()); if (window.Buzz && view.n === 'final') { const now = view.stage + view.k + view.step + JSON.stringify(game().final.in); if (now !== after.last) { after.last = now; setup().teams.forEach((_, i) => sendSheet(i)); } } else after.last = ''; };
 function render() {
@@ -317,6 +324,10 @@ const patch = () => {
   $('[data-main]')?.focus({ preventScroll: true }); after();
 };
 const go = (n, more = {}) => { app.classList.remove('still', 'sending'); $('#say').textContent = ''; hush(); clock.stop(); Voice.stop(); if (SHOW.includes(n)) paused = null; else if (SHOW.includes(view.n)) paused = view; view = { n, ...more }; if (SHOW.includes(n)) presenting = true; render(); if (!SHOW.includes(n)) scrollTo(0, 0); };
+const rescore = () => {
+  if (['board', 'scores', 'round'].includes(view.n)) return keep(); if ($('.floor .pods')) { $('.floor').outerHTML = floor(); countPods(); }
+  const f = $('[data-final]'); if (f) f.textContent = cash(score(+f.dataset.final)); publish(); window.Buzz?.show(phoneState());
+};
 const keep = () => {
   const y = scrollY, f = document.activeElement, d = f?.dataset || {}, same = d.act ? `[data-act="${d.act}"]` + ['v', 'id', 'i', 'm'].filter(k => d[k] != null).map(k => `[data-${k}="${CSS.escape(d[k])}"]`).join('') : '';
   app.classList.add('still'); render(); if (same && document.activeElement === document.body) $(same)?.focus({ preventScroll: true }); scrollTo(0, y);
@@ -474,6 +485,9 @@ const A = {
     const g = { round: 1, tiles: {}, adj: [], final: { bets: {}, marks: {}, in: {} }, ctl: Math.floor(Math.random() * setup().teams.length) }; hide(g); save('game', g); past.length = 0; paused = null; lastScores = []; useSound(); awake(); intro();
   },
   resume: () => { const g = game(); if (!g.dd.length) { hide(g); save('game', g); } useSound(); awake(); lastScores = []; paused ? restore(paused) : go('board'); },
+  hfix: () => { view.fix = !view.fix; for (const k in draft) if (k.startsWith('h-set-')) delete draft[k]; keep(); },
+  hsign: d => { const e = $('#h-set-' + d.i), v = e.value.trim() || e.placeholder; e.value = draft[e.id] = /^[-−]/.test(v) ? v.slice(1) : '-' + v; e.focus(); },
+  hset: d => { const e = $('#h-set-' + d.i), v = +e.value.replace('−', '-').replace(/[$,\s]/g, ''); if (!e.value.trim() || !Number.isFinite(v)) { e.focus(); return say('Type the new score first.'); } delete draft[e.id]; e.value = ''; e.blur(); send('setscore', { i: d.i, v }); },
   join: () => { awake(); go('join'); }, newcode: () => { if (!view.sure) { view.sure = true; return say('This disconnects every phone. Tap again for a new code.'); } view.sure = false; Buzz.newCode(); keep(); },
   setup: () => go('setup'), how: () => go('how'), edit: () => go('edit'), host: () => go('host'), back: () => go('board'),
   // Moving the show along
@@ -497,10 +511,11 @@ const A = {
   final: () => { const g = game(); if (['marks', 'bets', 'sheets'].some(k => Object.keys(g.final[k]).length)) { g.final.marks = {}; g.final.bets = {}; g.final.sheets = {}; save('game', g); lastScores = []; } go('final', { stage: 'fcat' }); Sound.fx('cat'); },
   // Board
   open: d => openTile(d.id),
-  reopen: d => go('clue', { id: d.id, stage: 'answer', again: true, solo: game().tiles[d.id].bet != null, team: game().tiles[d.id].team }),
+  reopen: d => view.n === 'board' && game().tiles[d.id]?.used && go('clue', { id: d.id, stage: 'answer', again: true, solo: game().tiles[d.id].bet != null, team: game().tiles[d.id].team }),
   control: d => { const g = game(); g.ctl = +d.i; save('game', g); keep(); },
   fix: () => { view.fix = !view.fix; view.menu = false; keep(); },
-  adj: d => { const g = game(); for (let n = 0; n <= +d.i; n++) g.adj[n] ??= 0; g.adj[d.i] += +d.m; save('game', g); keep(); },
+  adj: d => { const g = game(); for (let n = 0; n <= +d.i; n++) g.adj[n] ??= 0; g.adj[d.i] += Math.round(+d.m) || 0; save('game', g); rescore(); },
+  setscore: d => { const g = game(), i = +d.i, v = Math.round(+d.v); if (!Number.isFinite(v) || !(i >= 0 && i < setup().teams.length)) return; for (let n = 0; n <= i; n++) g.adj[n] ??= 0; g.adj[i] += Math.max(-1e6, Math.min(1e6, v)) - score(i, g); save('game', g); rescore(); },
   undo: () => {                                            // takes back one clue: this one, or the last one from the board
     const id = view.id || past.at(-1)?.id; if (!id) return;
     const g = game(), k = past.findIndex(p => p.id === id), was = past[k];
@@ -517,7 +532,7 @@ const A = {
   ddgo: d => { if (view.n !== 'dd' || view.team == null) return; const g = game(), max = Math.max(top(g.round), score(view.team, g)), n = Math.round(+(d.bet || $('#ddbet')?.value) || 0); g.tiles[view.id] = { used: true, team: view.team, bet: Math.min(max, Math.max(5, n)), marks: {} }; g.ctl = view.team; save('game', g); showClue(view.id); },
   // Clue
   ring: d => ringIn(+d.i), right: () => judge(true), wrong: () => judge(false),
-  mark: d => { const g = game(), t = g.tiles[view.id], m = +d.m, on = (t.marks ??= {})[d.i] !== m; if (on) t.marks[d.i] = m; else delete t.marks[d.i]; if (on && m > 0) g.ctl = +d.i; save('game', g); if (on) Sound.fx(m > 0 ? 'right' : 'wrong'); const f = $('.floor'); f.outerHTML = floor(); after(); },
+  mark: d => { if (view.n !== 'clue' || view.stage !== 'answer') return; const g = game(), t = g.tiles[view.id], m = +d.m, on = (t.marks ??= {})[d.i] !== m; if (on) t.marks[d.i] = m; else delete t.marks[d.i]; if (on && m > 0) g.ctl = +d.i; save('game', g); if (on) Sound.fx(m > 0 ? 'right' : 'wrong'); const f = $('.floor'); f.outerHTML = floor(); after(); },
   // Final round
   flet: d => { const g = game(); g.final.in[d.i] = true; save('game', g); keep(); },
   fshow: () => { view.shown = true; keep(); },
@@ -527,7 +542,7 @@ const A = {
   },
   fall: d => { $('#fbet').value = d.bet; },
   fbet: d => { if (view.step === 'bet') settle(d.bet ?? $('#fbet')?.value); },
-  fredo: () => { const g = game(), i = g.final.order[view.k]; delete g.final.marks[i]; delete g.final.bets[i]; save('game', g); view.step = 'ask'; lastScores = []; render(); },
+  fredo: () => { if (view.stage !== 'freveal' || view.step !== 'done') return; const g = game(), i = g.final.order[view.k]; delete g.final.marks[i]; delete g.final.bets[i]; save('game', g); view.step = 'ask'; lastScores = []; render(); },
   // Everywhere
   menu: () => { view.menu = !view.menu; $('.ctl').outerHTML = cluster(); if (view.menu) $('.menu button')?.focus(); },
   music: () => {
@@ -546,7 +561,7 @@ const A = {
   nopic: d => { save('c-' + d.id, { ...(read('c-' + d.id) || {}), p: '' }); keep(); },
   reset: d => { const b = base(d.id); save('c-' + d.id, { q: b.q, a: b.a, p: '', ...(d.id === 'final' ? { name: b.name } : {}) }); keep(); say('Back to the original clue'); }
 };
-const REMOTE = ['next', 'open', 'ring', 'right', 'wrong', 'undo', 'ddteam', 'ddgo', 'fjudge', 'fbet', 'chatq'];
+const REMOTE = ['next', 'open', 'ring', 'right', 'wrong', 'undo', 'ddteam', 'ddgo', 'fjudge', 'fbet', 'fredo', 'chatq', 'adj', 'setscore', 'mark', 'reopen'];
 
 const moveIn = text => {
   const at = text.indexOf('{'); if (!/^\s*BACHPARDY/.test(text) || at < 0) return; let m; try { m = JSON.parse(text.slice(at)); } catch { return; }
@@ -560,6 +575,7 @@ const moveIn = text => {
 };
 app.addEventListener('click', e => {
   const s = e.target.closest('[data-send]'), b = e.target.closest('[data-act]');
+  if (s?.dataset.send === 'reopen' || s?.dataset.send === 'undo') view.fix = false;
   if (s && !s.disabled) { const d = { ...s.dataset }; if (d.from) { d.bet = $('#' + d.from).value; delete draft[d.from]; } delete d.send; delete d.from; return send(s.dataset.send, d); }
   if (view.menu && !e.target.closest('.ctl')) { view.menu = false; const c = $('.ctl'); if (c) c.outerHTML = cluster(); }
   if (b && !b.disabled) A[b.dataset.act](b.dataset);

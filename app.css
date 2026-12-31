@@ -224,13 +224,16 @@ a.go{display:grid;place-items:center;min-height:52px;padding:9px 20px;border-rad
 .host{width:min(560px,100%);min-height:100vh;min-height:100dvh;margin:0 auto;padding:14px 16px 22px;display:flex;flex-direction:column;gap:13px}
 .host header{display:flex;justify-content:space-between;align-items:center;font-size:18px}.host header button{min-height:38px;padding:4px 14px;font-size:15px}
 .host>.go{margin-top:auto;min-height:66px;border-radius:18px;font-size:21px}.host label{font-weight:700}.host label input{margin-top:6px;font-size:24px;text-align:center}
+.host header span{display:flex;gap:8px}.host header [aria-pressed=true]{background:var(--pop);border-color:var(--pop);color:var(--onpop)}
+.fixes{display:grid;gap:10px}.fixes>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;padding:12px;border-radius:14px;background:#0006}.fixes b{grid-column:1/4;align-self:center;font-size:19px;overflow-wrap:anywhere}.fixes .num{text-align:right;font-size:26px}.fixes button{min-height:48px;padding:4px;border-radius:12px;font-size:17px}.fixes [data-send]{grid-column:span 2}.fixes label{grid-column:span 2;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;font-size:16px}.fixes label input{margin:0;min-height:48px;font-size:20px;padding:4px 8px}
+.rules{display:grid;gap:8px}.rules>div{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}.rules b{overflow-wrap:anywhere}.rules button{min-height:50px;padding:4px;border-radius:12px;background:#0005;border-color:#fff5}.rules .yes[aria-pressed=true]{background:#178a4c;border-color:#5fe39b}.rules .no[aria-pressed=true]{background:#c22f2f;border-color:#ff9a90}
 .strip{display:flex;flex-wrap:wrap;gap:6px}.strip span{flex:1 1 auto;padding:7px 11px;border-radius:10px;background:#0006;font-size:15px;text-align:center}.strip .pick{box-shadow:0 0 0 2px var(--pop)}.strip b{white-space:nowrap}
 .host .tag{justify-content:flex-start;font-size:19px;font-weight:700}.ask{font-size:24px;line-height:1.28;font-weight:600}
 .key{padding:13px 16px;border-radius:14px;background:var(--ans);color:var(--onans);font-size:22px;line-height:1.25;font-weight:700}.key small{display:block;font-size:14px;font-weight:600;opacity:.8}
 .host .judge{padding:0}.host .judge button{min-height:92px;font-size:27px;border-radius:18px}.host .judge small{display:block;font-size:16px}.host .who-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}.host .who-row button{min-height:62px;border-radius:16px;font-size:18px}
 .call{font-size:32px;color:var(--num)}.wait{margin:auto 0;font-size:21px;text-align:center}.wait ol{margin:22px 0;padding-left:1.3em;text-align:left;display:grid;gap:12px}
 .mini{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}.mini h2{font:700 13px/1.12 var(--body);text-align:center;align-self:end;overflow-wrap:anywhere;color:var(--dim)}.mini button{min-height:50px;padding:0;border-radius:9px;border-color:transparent;background:var(--tile);color:var(--num);font-size:15px}.mini i{border-radius:9px;background:#0005}.mini .dbl{border-color:var(--pop);border-style:dashed}
-.sending .host :is(.go,.judge,.who-row,.mini){opacity:.55}
+.sending .host :is(.go,.judge,.who-row,.mini,.rules,[data-send=adj]){opacity:.55}
 
 @keyframes dark{to{background:#ffffff26;box-shadow:none}}
 @keyframes pop{from{transform:scale(0);opacity:0}}
