@@ -64,7 +64,7 @@ const past = [];                                           // the clues played s
 let view = { n: 'setup' }, paused = null, presenting = false, sayId, lastScores = [];   // paused: where the show was when the host left for another screen
 const SHOW = ['intro', 'cats', 'board', 'dd', 'clue', 'chat', 'round', 'final', 'scores'];
 const later = [], soon = (f, ms) => later.push(setTimeout(f, ms)), hush = () => { later.splice(0).forEach(clearTimeout); };
-const say = t => { $('#say').textContent = t; clearTimeout(sayId); sayId = setTimeout(() => { $('#say').textContent = ''; }, 3200); };
+const say = (t, ms = 3200) => { $('#say').textContent = t; clearTimeout(sayId); sayId = setTimeout(() => { $('#say').textContent = ''; }, ms); };
 const btn = (act, label, extra = '') => `<button type="button" data-act="${act}" ${extra}>${label}</button>`;
 const ICON = {
   music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
@@ -101,6 +101,7 @@ const tune = () => {
 
 /* ---------- Pieces ---------- */
 // The one obvious next step on each screen: the big button, the space bar and the host's phone all use it
+const media = () => { if (view.n !== 'clue' || view.stage !== 'answer') return ''; const c = clueOf(view.id); return c.p && pic(c.p) ? c.k === 'video' ? 'video' : 'photo' : ''; };
 const primary = () => {
   const g = game(), v = view;
   switch (v.n) {
@@ -108,7 +109,7 @@ const primary = () => {
     case 'cats': return ['next', v.i < 5 ? 'Next category' : 'Show the board'];
     case 'board': return inRound(g.round).every(c => g.tiles[c.id]?.used) ? ['next', 'Finish the round'] : null;
     case 'dd': return v.team == null ? null : ['next', 'Show the clue'];
-    case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', 'Back to the board'] : null;
+    case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', media() === 'video' && !v.med ? 'Play the video' : 'Back to the board'] : null;
     case 'chat': return ['next', v.i < setup().teams.length - 1 ? 'Next team' : 'Back to the game'];
     case 'round': return ['next', g.round === 1 && full() ? 'Start round two' : 'Go to the final round'];
     case 'final': return { fcat: ['next', v.sure ? 'Show the clue anyway' : 'Show the clue'], fclue: ['next', 'Start the 30 seconds'], frun: null, fpens: ['next', 'See the answers'], freveal: v.step === 'done' ? ['next', v.k < g.final.order.length - 1 ? 'Next team' : 'Crown the winner'] : null }[v.stage];
@@ -218,8 +219,8 @@ const V = {
   },
   clue() {
     const c = clueOf(view.id), g = game(), t = g.tiles[view.id] || {}, s = setup(), ans = view.stage === 'answer', text = ans ? answerOf(c) : c.q, shot = ans && c.p && pic(c.p);
-    return `<div class="play"><div class="card ${ans ? 'ans' : ''} ${view.stage} ${view.up ? 'up' : ''} ${shot ? 'pic' : ''}"><p class="tag"><b>${esc(catName(c.cat))}</b><span class="num">${cash(t.bet ?? c.value)}</span></p>
-      <div class="txt">${ans ? `<p class="was">${esc(c.q)}</p>` : ''}<p class="big ${size(text)}">${esc(text)}</p></div>${shot ? `<img src="${esc(shot)}" alt="">` : ''}
+    return `<div class="play"><div class="card ${ans ? 'ans' : ''} ${view.stage} ${view.up ? 'up' : ''} ${shot ? 'pic' : ''} ${shot && ['playing', 'paused', 'big'].includes(view.med) ? 'whole' : ''}"><p class="tag"><b>${esc(catName(c.cat))}</b><span class="num">${cash(t.bet ?? c.value)}</span></p>
+      <div class="txt">${ans ? `<p class="was">${esc(c.q)}</p>` : ''}<p class="big ${size(text)}">${esc(text)}</p></div>${shot ? c.k === 'video' ? `<video id="clip" src="${esc(shot)}" preload="auto" playsinline data-act="media" data-m="toggle"></video>` : `<img id="clip" src="${esc(shot)}" alt="" data-act="media" data-m="big">` : ''}
       <p class="cue">${note(view)}</p>${!ans && s.timer && !view.solo ? '<div class="time"><i></i></div>' : ''}</div>${floor()}</div>`;
   },
   chat() {
@@ -253,11 +254,11 @@ const V = {
     const tab = view.tab || CATS[0].id, c = CATS.find(x => x.id === tab), rows = c ? VALUES[c.round].map(v => c.id + '-' + v) : ['final'];
     const tabs = r => catsOf(r).map(x => btn('tab', esc(catName(x)), `data-id="${x.id}" aria-pressed="${x.id === tab}"`)).join('');
     return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type. Leave an answer blank and that clue is answered out loud instead.</p>
-      <details class="move" ${view.text ? 'open' : ''}><summary>Move clues between copies of the game</summary><div><p>Copies every clue, answer and category name you've changed, and the team names. Photos don't move, so add those again.</p>${btn('copyall', 'Copy my clues')}<label>Paste clues from another copy<textarea id="move" rows="2" placeholder="BACHPARDY ...">${esc(view.text || '')}</textarea></label></div></details>
+      <details class="move" ${view.text ? 'open' : ''}><summary>Move clues between copies of the game</summary><div><p>Copies every clue, answer and category name you've changed, and the team names. Photos and videos don't move, so add those again.</p>${btn('copyall', 'Copy my clues')}<label>Paste clues from another copy<textarea id="move" rows="2" placeholder="BACHPARDY ...">${esc(view.text || '')}</textarea></label></div></details>
       <div class="tabs"><span>Round one</span>${tabs(1)}<span>Round two</span>${tabs(2)}<span>Final</span>${btn('tab', 'Final round', `data-id="final" aria-pressed="${tab === 'final'}"`)}</div>
       <section>${c ? `<label>Category name<input id="name-${c.id}" data-name="${c.id}" value="${esc(catName(c))}" maxlength="28"></label>` : `<label>Final category<input id="f-name" data-clue="final" data-f="name" value="${esc(clueOf('final').name)}" maxlength="50"></label>`}
       ${rows.map(id => { const q = clueOf(id); return `<div class="q"><span class="num">${id === 'final' ? 'Final' : '$' + q.value}</span><label>Clue<textarea id="q-${id}" data-clue="${id}" data-f="q">${esc(q.q)}</textarea></label><label>Answer<textarea id="a-${id}" data-clue="${id}" data-f="a" placeholder="${esc(q.hint || q.live || 'What is ...?')}" >${esc(q.a)}</textarea></label>
-        <div class="pic">${id === 'final' ? '' : `${q.p ? `<img src="${esc(pic(q.p))}" alt="Photo for this answer">` : ''}${assets ? `<label class="file">${q.p ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" id="p-${id}" data-photo="${id}"></label>` : ''}${q.p ? btn('nopic', 'Remove photo', `data-id="${id}"`) : ''}`}${read('c-' + id) ? btn('reset', 'Undo my changes', `data-id="${id}"`) : ''}</div></div>`; }).join('')}</section></div>`;
+        <div class="pic">${id === 'final' ? '' : `${q.p ? pic(q.p) ? q.k === 'video' ? `<video src="${esc(pic(q.p))}" controls playsinline preload="metadata" aria-label="Video for this answer"></video>` : `<img src="${esc(pic(q.p))}" alt="Photo for this answer">` : `<p class="note">The ${q.k === 'video' ? 'video' : 'photo'} is saved on the laptop.</p>` : ''}${assets ? `<label class="file">${q.p ? 'Change it' : 'Add a photo or video'}<input type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4,.m4v" id="p-${id}" data-photo="${id}"></label>` : ''}${q.p ? btn('nopic', q.k === 'video' ? 'Remove video' : 'Remove photo', `data-id="${id}"`) : ''}`}${read('c-' + id) ? btn('reset', 'Undo my changes', `data-id="${id}"`) : ''}</div></div>`; }).join('')}</section></div>`;
   },
   host() { return hostCard(); }
 };
@@ -289,8 +290,9 @@ const hostCard = () => {
   if (L.n === 'clue') {
     const c = clueOf(L.id), t = g.tiles[L.id] || {}, worth = cash(t.bet ?? c.value);
     const judge = L.stage === 'ring' ? `<h2 class="call">${L.who ? `${esc(L.who)}, ${team(L.ring)}` : `${team(L.ring)} is answering`}</h2><div class="judge">${go2('right', `Right<small>+${worth}</small>`, 'class="yes"')}${go2('wrong', `Wrong<small>−${worth}</small>`, 'class="no"')}</div>` : ['read', 'open'].includes(L.stage) && !L.solo ? `<p class="note">${L.stage === 'read' ? 'Read it out loud, then open the buzzers.' : L.up ? 'Time is up.' : 'Buzzers are open. Who rang in first?'}</p><div class="who-row">${s.teams.map((n, i) => t.marks?.[i] ? '' : go2('ring', esc(n), `data-i="${i}"`)).join('')}</div>` : '';
+    const show = L.stage !== 'answer' || !L.med ? '' : L.med === 'photo' ? go2('media', L.ms === 'big' ? 'Show the answer again' : 'Show the photo big', 'data-m="big"') : L.ms ? `<div class="who-row">${go2('media', L.ms === 'playing' ? 'Pause' : 'Play', 'data-m="toggle"')}${go2('media', 'From the start', 'data-m="again"')}</div>` : '';
     const rule = L.stage === 'answer' ? `<p class="note">Who got it? Tap to change.</p><div class="rules">${s.teams.map((n, i) => L.solo && t.team !== i ? '' : `<div><b>${esc(n)}</b>${go2('mark', `+${worth}`, `class="yes" data-i="${i}" data-m="1" aria-pressed="${t.marks?.[i] === 1}"`)}${go2('mark', `−${worth}`, `class="no" data-i="${i}" data-m="-1" aria-pressed="${t.marks?.[i] === -1}"`)}</div>`).join('')}</div>` : '';
-    return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${rule}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
+    return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${show}${rule}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
   }
   if (L.n === 'final') {
     const c = clueOf('final'), key = `<div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : esc(c.live)}</div>`;
@@ -303,7 +305,7 @@ const hostCard = () => {
 
 /* ---------- Drawing ---------- */
 let ack = null;                                            // the last tap from the phone that this screen has dealt with
-const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', note: finalNote(), un: v.n === 'board' && past.length > 0, p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
+const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', med: media(), ms: v.med || '', note: finalNote(), un: v.n === 'board' && past.length > 0, p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
 const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 const countPods = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } };
 const count = () => { countPods(); const g = game(), f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
@@ -334,7 +336,7 @@ const keep = () => {
 };   // same screen, so its entrance does not play again
 // Pick a screen up again: a running clock is not restarted, so the host decides when to move on
 const restore = v => {
-  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0, since: 0 } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0, since: 0, med: '' } : v.n === 'clue' ? { med: '' } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
 };
 // Hold the screen on during the show, and while guests are joining
 let lock = null; const awake = async () => { try { if (navigator.wakeLock && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch { /* not offered here, or the battery is low */ } };
@@ -497,7 +499,7 @@ const A = {
     if (v.n === 'cats') { if (v.i < 5) { v.i++; $('.reel').style.setProperty('--i', v.i); $$('.mon')[v.i].classList.add('on'); $$('.dots i')[v.i]?.classList.add('on'); $('.ctl [data-main]').textContent = primary()[1]; Sound.fx('cat', .8); return publish(); } go('board', { fill: true }); Sound.fx('fill', .8); return; }
     if (v.n === 'board') return go('round');
     if (v.n === 'dd') return A.ddgo({});
-    if (v.n === 'clue') { if (v.stage === 'read') return buzzers(); if (performance.now() - (v.since || 0) < (v.auto ? 1000 : 450)) return; return v.stage === 'open' ? reveal() : v.stage === 'answer' ? back() : undefined; }
+    if (v.n === 'clue') { if (v.stage === 'read') return buzzers(); if (performance.now() - (v.since || 0) < (v.auto ? 1000 : 450)) return; return v.stage === 'open' ? reveal() : v.stage === 'answer' ? media() === 'video' && !v.med ? A.media({ m: 'play' }) : back() : undefined; }
     if (v.n === 'chat') { if (v.i < setup().teams.length - 1) { v.i++; return render(); } return go('board'); }
     if (v.n === 'round') return g.round === 1 && full() ? A.round2() : A.final();
     if (v.n === 'final') {
@@ -533,6 +535,13 @@ const A = {
   // Clue
   ring: d => ringIn(+d.i), right: () => judge(true), wrong: () => judge(false),
   mark: d => { if (view.n !== 'clue' || view.stage !== 'answer') return; const g = game(), t = g.tiles[view.id], m = +d.m, on = (t.marks ??= {})[d.i] !== m; if (on) t.marks[d.i] = m; else delete t.marks[d.i]; if (on && m > 0) g.ctl = +d.i; save('game', g); if (on) Sound.fx(m > 0 ? 'right' : 'wrong'); const f = $('.floor'); f.outerHTML = floor(); after(); },
+  // m: play, toggle and again for a video; big for a photo
+  media: d => {
+    const e = $('#clip'), kind = media(), v = view; if (!e || !kind) return; const set = s => { if (view !== v || v.med === s) return; v.med = s; $('.card')?.classList.toggle('whole', ['playing', 'paused', 'big'].includes(s)); const f = $('.floor'); if (f) f.outerHTML = floor(); $('[data-main]')?.focus({ preventScroll: true }); publish(); };
+    if (kind === 'photo') return set(v.med === 'big' ? '' : 'big');
+    e.onended = () => set('done'); e.onpause = () => { if (!e.ended) set('paused'); }; e.onplay = () => set('playing'); if (d.m === 'again') e.currentTime = 0; Voice.stop(); Sound.stop();
+    if (d.m === 'toggle' && !e.paused) e.pause(); else e.play().catch(err => { if (err.name !== 'AbortError') { set('paused'); say('Click the video on the laptop to start it.'); } });
+  },
   // Final round
   flet: d => { const g = game(); g.final.in[d.i] = true; save('game', g); keep(); },
   fshow: () => { view.shown = true; keep(); },
@@ -553,16 +562,21 @@ const A = {
   full: () => { const e = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : Promise.reject(new Error('no'))).catch(() => say("Full screen isn't available here. Try Control-Command-F.")); },
   // Editor
   copyall: async () => {
-    const out = {}; for (const c of [...all, { id: 'final' }]) { const v = read('c-' + c.id); if (v) { const { p, ...rest } = v; out['c-' + c.id] = rest; } } for (const c of CATS) { const v = read('n-' + c.id); if (v) out['n-' + c.id] = v; }
+    const out = {}; for (const c of [...all, { id: 'final' }]) { const v = read('c-' + c.id); if (v) { const { p, k, ...rest } = v; out['c-' + c.id] = rest; } } for (const c of CATS) { const v = read('n-' + c.id); if (v) out['n-' + c.id] = v; }
     const text = 'BACHPARDY ' + JSON.stringify({ v: 1, docs: out, teams: setup().teams });
     try { await navigator.clipboard.writeText(text); say('Copied. Open the other copy, come to this page there, and paste.'); } catch { view.text = text; keep(); $('#move')?.select(); say('Copy the selected text.'); }
   },
   tab: d => go('edit', { tab: d.id }),
-  nopic: d => { save('c-' + d.id, { ...(read('c-' + d.id) || {}), p: '' }); keep(); },
-  reset: d => { const b = base(d.id); save('c-' + d.id, { q: b.q, a: b.a, p: '', ...(d.id === 'final' ? { name: b.name } : {}) }); keep(); say('Back to the original clue'); }
+  nopic: d => { save('c-' + d.id, { ...(read('c-' + d.id) || {}), p: '', k: '' }); keep(); },
+  reset: d => { const b = base(d.id); save('c-' + d.id, { q: b.q, a: b.a, p: '', k: '', ...(d.id === 'final' ? { name: b.name } : {}) }); keep(); say('Back to the original clue'); }
 };
-const REMOTE = ['next', 'open', 'ring', 'right', 'wrong', 'undo', 'ddteam', 'ddgo', 'fjudge', 'fbet', 'fredo', 'chatq', 'adj', 'setscore', 'mark', 'reopen'];
+const REMOTE = ['next', 'open', 'ring', 'right', 'wrong', 'undo', 'ddteam', 'ddgo', 'fjudge', 'fbet', 'fredo', 'chatq', 'adj', 'setscore', 'mark', 'reopen', 'media'];
 
+// Find out now, not at the party, whether this browser can show the video
+const canPlay = f => new Promise((ok, no) => {
+  const v = document.createElement('video'), url = URL.createObjectURL(f), bad = () => { clearTimeout(t); URL.revokeObjectURL(url); no(new Error("This browser can't play that video. Save it as an MP4 and try again.")); }, t = setTimeout(bad, 20000);
+  v.muted = true; v.preload = 'auto'; v.onerror = bad; v.onloadeddata = () => { if (!v.videoWidth) return bad(); clearTimeout(t); URL.revokeObjectURL(url); ok(); }; v.src = url;
+});
 const moveIn = text => {
   const at = text.indexOf('{'); if (!/^\s*BACHPARDY/.test(text) || at < 0) return; let m; try { m = JSON.parse(text.slice(at)); } catch { return; }
   const str = x => typeof x === 'string' ? x.slice(0, 600) : undefined; let n = 0;
@@ -599,13 +613,17 @@ app.addEventListener('change', async e => {
     try { const kept = await Sound.keepOwn(d.own, f); useSound(); say(kept ? 'Got it. Playing your file.' : "Playing your file. This browser can't keep it, so choose it again next time."); listen(d.own, 9000); } catch { keep(); say("That file doesn't play here. Try an MP3."); }
     return;
   }
-  say('Adding the photo...');
+  const video = /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name), id = 'c-' + d.photo, put = async (blob, k) => { const up = await assets.upload(blob); save(id, { ...(read(id) || {}), p: up.id, k }); if (view.n === 'edit') keep(); };
+  e.target.disabled = true; clearTimeout(sayId); $('#say').textContent = video ? 'Adding the video. Keep this page open...' : 'Adding the photo...';
   try {
-    const im = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = document.createElement('canvas');
-    cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-    const up = await assets.upload(await new Promise(r => cv.toBlob(r, 'image/jpeg', .87)));
-    save('c-' + d.photo, { ...(read('c-' + d.photo) || {}), p: up.id }); if (view.n === 'edit') keep(); say('Photo added');
-  } catch (err) { console.warn(err); say("That photo didn't work. Try a JPG or PNG."); }
+    if (video) {
+      if (f.size > 500e6) throw new Error('That video is over 500 MB. Trim it to the best part and try again.');
+      await canPlay(f); await put(f, 'video'); return say('Video added. It plays on the TV when you press Play the video.');
+    }
+    let im; try { im = await createImageBitmap(f); } catch { im = await createImageBitmap(await window.fromHeic(f)); }      // iPhone photos need converting first
+    const k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    await put(await new Promise(r => cv.toBlob(r, 'image/jpeg', .87)), ''); say('Photo added');
+  } catch (err) { console.warn(err); e.target.disabled = false; e.target.value = ''; say(/quota/i.test(err?.name + err?.message) ? 'There is no room left for that. Remove another video, or trim this one.' : video ? err?.message || "That video didn't work. Try an MP4." : "That photo didn't work. Try a JPG or PNG.", 7000); }
 });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -613,6 +631,7 @@ addEventListener('keydown', e => {
   if (field) { if (e.key === 'Enter' && e.target.id === 'ddbet') A.next(); if (e.key === 'Enter' && e.target.id === 'fbet') A.fbet({}); return; }
   if (view.n === 'host' || e.repeat) return;
   if (k === 'escape') { if (view.menu) return A.menu(); if (['how', 'edit'].includes(view.n)) return go('setup'); return; }
+  if (k === 'p' && media()) return A.media({ m: media() === 'photo' ? 'big' : 'toggle' });
   if (k === 'm') return A.music(); if (k === 'f' && SHOW.includes(view.n)) return A.full();
   if (!SHOW.includes(view.n)) return;
   // Number keys are the players' buzzers, so ringing in before the lights is locked out, like on TV. The host's click always counts.
@@ -655,7 +674,7 @@ window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.
 
 (async () => {
   if (!window.claude?.use) return;
-  window.claude.use('assets').then(a => { assets = a; if (a && view.n === 'edit' && !typing()) keep(); }).catch(() => {});
+  window.claude.use('assets').then(a => { assets = a; if (a && (view.n === 'edit' || (view.n === 'clue' && view.stage === 'answer' && clueOf(view.id).p && !$('#clip'))) && !typing()) keep(); }).catch(() => {});
   window.claude.use('tts').then(t => { Voice.claude = t; }).catch(() => {});
   try { db = await window.claude.use('db'); } catch { db = null; }
   if (!db) return;

@@ -62,6 +62,13 @@ const pics = new Map(), picShelf = shelfOf('bach-pardy-pics', 'pics');
 window.picUrl = id => pics.get(id) || '';
 const picsReady = picShelf('readonly', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { pics.set(c.key, URL.createObjectURL(c.value)); c.continue(); } }; }).catch(() => {});
 
+// iPhone photos (HEIC) are turned into ordinary ones; the converter is only fetched when it is needed
+let heicTool = null;
+window.fromHeic = async f => {
+  heicTool ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/heic2any.min.js'; s.onload = ok; s.onerror = () => { heicTool = null; no(new Error('no converter')); }; document.head.append(s); });
+  await heicTool; const out = await heic2any({ blob: f, toType: 'image/jpeg', quality: .9 }); return Array.isArray(out) ? out[0] : out;
+};
+
 // The saved game, shared between the laptop and the host's own phone over a second, private link
 const boot = Link.rnd(6), docs = {}, revs = {}; let topRev = 0, tellApp = null, hostLink = null, theirBoot = '', theirTop = 0, synced = false;
 const snap = () => ({ docs: Object.entries(docs).map(([id, v]) => ({ id, data: () => v })), metadata: { fromCache: false } });
@@ -88,7 +95,7 @@ window.claude = {
       Buzz.start(); hostLink = await Link.open({ code: Buzz.key, role: 'laptop', onmsg: laptopHears });
       return { doc: p => ({ set: async v => { const k = p.split('/')[1]; docs[k] = v; revs[k] = ++topRev; pass(k); } }), collection: () => ({ onSnapshot: f => { tellApp = f; setTimeout(() => f(snap()), 0); return () => {}; } }) };
     }
-    if (n === 'assets' && !HOST_KEY) { await picsReady; return { upload: async blob => { const id = 'p' + Link.rnd(10); await picShelf('readwrite', s => s.put(blob, id)); pics.set(id, URL.createObjectURL(blob)); return { id }; } }; }
+    if (n === 'assets' && !HOST_KEY) { await picsReady; return { upload: async blob => { const id = 'p' + Link.rnd(10); navigator.storage?.persist?.().catch(() => {}); await picShelf('readwrite', s => s.put(blob, id)); pics.set(id, URL.createObjectURL(blob)); return { id }; } }; }
     return null;
   }
 };

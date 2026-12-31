@@ -147,7 +147,8 @@ body.idle,body.idle *{cursor:none!important}body.idle .board button:hover:not(:d
 .cue{min-height:1.4em;padding:.15em 0;font-weight:700;font-size:clamp(16px,min(2.1cqw,4.6cqh),36px)}.open .cue{color:var(--num)}.card:is(.open,.ring) .cue{font-size:clamp(18px,min(3cqw,7cqh),64px)}.cue .star{padding:.06em .5em .1em;border-radius:99px;background:var(--pop);color:var(--onpop)}.up .cue{color:#ffb1a8}
 .time{position:absolute;left:0;right:0;bottom:0;height:clamp(7px,1.3cqh,14px);background:#0006}.time i{display:block;height:100%;background:var(--num);transform-origin:left}
 .card.ans{background:var(--ans);color:var(--onans);animation:flip .45s ease-out}.card.ans .big{text-shadow:none}.card.ans .tag .num{color:inherit;text-shadow:none}.card.ans .tag b{background:#0000001f;color:inherit;box-shadow:none}.card.ans::before,.card.ans::after{display:none}
-.card.pic{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 clamp(12px,2vw,34px)}.card.pic .tag,.card.pic .cue{grid-column:1}.card.pic img{grid-column:2;grid-row:1/-1;width:100%;height:100%;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px #0006}
+.card.pic{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 clamp(12px,2vw,34px)}.card.pic .tag,.card.pic .cue{grid-column:1}.card.pic :is(img,video){grid-column:2;grid-row:1/-1;place-self:center;max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 8px 30px #0006;cursor:pointer}.card.pic video{background:#000}
+.card.whole :is(img,video){grid-area:auto;position:absolute;inset:0;z-index:3;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;border-radius:inherit;background:#000;box-shadow:none}
 .card .who{font-size:min(7cqw,15cqh);line-height:1.1}
 .foot{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}.foot button,.reveal .txt button{font-size:clamp(17px,min(2.2cqw,4.6cqh),32px);padding:.5em 1.4em}.reveal .txt button.quiet{font-size:16px;align-self:center}
 .bet{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:stretch}.bet input{width:min(260px,60vw);background:#fff;color:#111;border-color:#fff;font-size:clamp(24px,2.6vw,44px);font-weight:700;text-align:center;padding:4px 10px}
@@ -218,7 +219,7 @@ a.go{display:grid;place-items:center;min-height:52px;padding:9px 20px;border-rad
 .edit section{display:flex;flex-direction:column;gap:14px}
 .edit .q{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1fr) 190px;gap:14px;align-items:start;padding:14px;border-radius:14px;background:#0006}
 .edit .q>.num{font-size:30px;padding-top:26px}.edit label{display:block;font-size:15px;font-weight:700;color:var(--dim)}.edit label :is(input,textarea){margin-top:4px;color:var(--ink);font-weight:500}
-.edit .pic{display:flex;flex-direction:column;gap:6px;padding-top:26px}.edit .pic img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}.edit .pic button,.edit .pic label{font-size:15px}
+.edit .pic{display:flex;flex-direction:column;gap:6px;padding-top:26px}.edit .pic video{width:100%;max-height:200px;border-radius:8px;background:#000}.edit .pic img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}.edit .pic button,.edit .pic label{font-size:15px}
 .file{position:relative;display:grid!important;place-items:center;min-height:44px;border:2px dashed var(--line);border-radius:999px;color:var(--ink)!important;cursor:pointer;text-align:center}.file input{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.file:focus-within{outline:3px solid var(--ink);outline-offset:3px}
 
 /* Host card, made for a phone */
@@ -260,7 +261,7 @@ a.go{display:grid;place-items:center;min-height:52px;padding:9px 20px;border-rad
  .own>div{grid-template-columns:minmax(0,1fr) auto auto}.own span{grid-column:1/-1;grid-row:2}
  .play{height:auto;min-height:100dvh;overflow:visible}.floor{flex-wrap:wrap}.pods{flex:1 1 100%;grid-template-columns:repeat(2,minmax(0,1fr))}.ctl{flex:1;flex-direction:row;align-items:center;justify-content:space-between}.ctl .go{width:auto;min-height:54px;flex:1}
  .board{min-height:430px}.board h2{font:700 13px/1.1 var(--body);text-transform:none!important;overflow-wrap:anywhere}.card,.dd{min-height:52vh}.view{flex:none;height:54vh}.floor.bare{justify-content:center}.bare .ctl{flex:1 1 100%;justify-content:space-between}.bare .ctl .go{flex:1}.pod .num{font-size:28px}.pod .who{font-size:17px}.intro{min-height:100dvh}
- .big{font-size:34px!important}.big.m,.big.s,.big.xs{font-size:27px!important}.dd{grid-template-columns:minmax(0,1fr)}.dd .art{min-height:26vh;margin:0;-webkit-mask-image:none;mask-image:none}.card.pic{grid-template-columns:minmax(0,1fr)}.card.pic img{grid-column:1;grid-row:auto;max-height:34vh}
+ .big{font-size:34px!important}.big.m,.big.s,.big.xs{font-size:27px!important}.dd{grid-template-columns:minmax(0,1fr)}.dd .art{min-height:26vh;margin:0;-webkit-mask-image:none;mask-image:none}.card.pic{grid-template-columns:minmax(0,1fr)}.card.pic:not(.whole) :is(img,video){grid-column:1;grid-row:auto;max-height:34vh}
  .steps{grid-template-columns:minmax(0,1fr)}.steps li{font-size:17px}
 }
 .still .board button span,.still .card,.still .dd,.still .dd h1 span{animation:none!important}
