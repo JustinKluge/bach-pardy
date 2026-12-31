@@ -254,7 +254,8 @@ const V = {
   edit() {
     const tab = view.tab || CATS[0].id, c = CATS.find(x => x.id === tab), rows = c ? VALUES[c.round].map(v => c.id + '-' + v) : ['final'];
     const tabs = r => catsOf(r).map(x => btn('tab', esc(catName(x)), `data-id="${x.id}" aria-pressed="${x.id === tab}"`)).join('');
-    return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type. Leave an answer blank and that clue is answered out loud instead.</p>
+    return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type${window.Backup ? ', in this browser on this computer' : ''}. Leave an answer blank and that clue is answered out loud instead.</p>
+      ${window.Backup && !HOST_KEY ? backupBox() : ''}
       <details class="move" ${view.text ? 'open' : ''}><summary>Move clues between copies of the game</summary><div><p>Copies every clue, answer and category name you've changed, and the team names. Photos and videos don't move, so add those again.</p>${btn('copyall', 'Copy my clues')}<label>Paste clues from another copy<textarea id="move" rows="2" placeholder="BACHPARDY ...">${esc(view.text || '')}</textarea></label></div></details>
       <div class="tabs"><span>Round one</span>${tabs(1)}<span>Round two</span>${tabs(2)}<span>Final</span>${btn('tab', 'Final round', `data-id="final" aria-pressed="${tab === 'final'}"`)}</div>
       <section>${c ? `<label>Category name<input id="name-${c.id}" data-name="${c.id}" value="${esc(catName(c))}" maxlength="28"></label>` : `<label>Final category<input id="f-name" data-clue="final" data-f="name" value="${esc(clueOf('final').name)}" maxlength="50"></label>`}
@@ -262,6 +263,17 @@ const V = {
         <div class="pic">${id === 'final' ? '' : `${q.p ? pic(q.p) ? q.k === 'video' ? `<video src="${esc(pic(q.p))}" controls playsinline preload="metadata" aria-label="Video for this answer"></video>` : `<img src="${esc(pic(q.p))}" alt="Photo for this answer">` : `<p class="note">The ${q.k === 'video' ? 'video' : 'photo'} is saved on the laptop.</p>` : ''}${assets ? `<label class="file">${q.p ? 'Change it' : 'Add a photo or video'}<input type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4,.m4v" id="p-${id}" data-photo="${id}"></label>` : ''}${q.p ? btn('nopic', q.k === 'video' ? 'Remove video' : 'Remove photo', `data-id="${id}"`) : ''}`}${read('c-' + id) ? btn('reset', 'Undo my changes', `data-id="${id}"`) : ''}</div></div>`; }).join('')}</section></div>`;
   },
   host() { return hostCard(); }
+};
+
+/* ---------- One file with everything, to move to another computer or keep as a backup (party website only) ---------- */
+const everything = () => { const o = {}; for (const k of ['setup', 'game', ...all.map(c => 'c-' + c.id), 'c-final', ...CATS.map(c => 'n-' + c.id)]) { const v = read(k); if (v) o[k] = v; } return o; };
+const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const savedAt = () => { try { return +localStorage.getItem('bz:saved') || 0; } catch { return 0; } };
+const inside = m => { const n = k => m.list.filter(x => x.kind === k).length, clues = Object.entries(m.docs || {}).filter(([k, v]) => k.startsWith('c-') && (v.a?.trim() || v.q || v.p)).length; return [some(clues, 'clue'), n('photo') && some(n('photo'), 'photo'), n('video') && some(n('video'), 'video'), n('music') && some(n('music'), 'music file')].filter(Boolean).join(', '); };
+const backupBox = () => {
+  const m = view.load, at = savedAt(), newer = at && Object.keys(everything()).some(k => k !== 'game' && k !== 'setup' && mem[k]?.t > at);
+  return `<section class="backup"><h2>Save everything</h2>${m ? `<p><b>This backup has ${inside(m)}.</b> Saved ${esc(when(m.at))}.</p><p class="note">Clues in it replace the same clues here. Anything else you've added on this computer stays. Teams, theme and sounds come from the backup${m.docs?.game ? started() ? ". You have a game going here, so its scores won't change" : ', and so do its scores' : ''}.</p><div class="row">${btn('loadgo', 'Load it', 'class="go"')}${btn('loadno', 'Cancel')}</div>`
+    : `<p class="note">Puts your clues, answers, photos, videos, teams and settings into one file. Use it as a backup, or to move everything to another computer.</p><div class="row">${btn('saveall', 'Save everything to a file', 'class="go"')}<label class="file">Load a saved file<input type="file" id="loadall" data-load="1"></label></div>${at ? `<p class="note">Last saved ${esc(when(at))}.${newer ? " <b>You've changed clues since then.</b>" : ''}</p>` : ''}`}</section>`;
 };
 
 /* ---------- The host's own card: answers in private, and the whole show from a phone ---------- */
@@ -563,6 +575,28 @@ const A = {
   },
   full: () => { const e = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : Promise.reject(new Error('no'))).catch(() => say("Full screen isn't available here. Try Control-Command-F.")); },
   // Editor
+  saveall: async () => {
+    say('Packing everything...', 60000);
+    try {
+      const { file, list, lost } = await Backup.pack(everything()), a = document.createElement('a'), d = new Date(), two = n => String(n).padStart(2, '0'); a.href = URL.createObjectURL(file); a.download = `Bach-Pardy ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}.bachpardy`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 600000);
+      try { localStorage.setItem('bz:saved', Date.now()); } catch { /* storage off */ } keep(); say(`Saved to your Downloads folder: ${inside({ list, docs: everything() })}, ${Math.max(1, Math.round(file.size / 1e6))} MB.${lost ? ` ${some(lost, 'photo or video', 'photos or videos')} could not be found and ${lost === 1 ? 'is' : 'are'} not in it.` : ''}`, 9000);
+    } catch (err) { console.warn(err); say("That didn't work. Free up some space on this computer and try again.", 7000); }
+  },
+  loadno: () => { view.load = null; keep(); },
+  loadgo: async () => {
+    const m = view.load; if (!m || view.busy) return; view.busy = true; const v = view, busy = started();
+    try {
+      await Backup.unpack(m, (i, n) => say(`Loading ${i} of ${n}. Keep this page open...`, 120000)); const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : undefined, D = m.docs || {}, has = new Set(m.list.map(x => x.id)); let n = 0;
+      for (const [k, d] of Object.entries(D)) {
+        const id = k.slice(2); if (!d || typeof d !== 'object') continue;
+        if (k.startsWith('c-') && base(id)) { const o = { ...(read(k) || {}) }; for (const f of ['q', 'a', 'name']) if (str(d[f], 600) !== undefined) o[f] = str(d[f], 600); if (d.p && has.has(d.p)) { o.p = String(d.p); o.k = d.k === 'video' ? 'video' : ''; } save(k, o); n++; }
+        else if (k.startsWith('n-') && CATS.some(c => c.id === id) && str(d.name, 28)) save(k, { name: str(d.name, 28) });
+      }
+      const s = D.setup; if (s && !busy) { const t = Array.isArray(s.teams) ? s.teams.filter(x => typeof x === 'string' && x.trim()).slice(0, 6).map(x => x.slice(0, 24)) : []; tweak({ ...s, teams: t.length >= 2 ? t : setup().teams }); } else if (s) { const { teams, len, ...rest } = s; tweak(rest); }
+      if (D.game && !busy && typeof D.game.tiles === 'object' && Array.isArray(D.game.adj || [])) { save('game', D.game); lastScores = []; past.length = 0; paused = null; }
+      try { localStorage.setItem('bz:saved', Date.now()); localStorage.removeItem(SPOT); } catch { /* storage off */ } v.load = null; useSound(); if (view.n === 'edit') keep(); say(`Done. ${inside(m)} loaded.`, 6000);
+    } catch (err) { console.warn(err); say(/quota/i.test(err?.name + err?.message) ? 'There is not enough room on this computer for those videos. Nothing was changed.' : "That didn't work. Nothing was changed.", 8000); } finally { v.busy = false; }
+  },
   copyall: async () => {
     const out = {}; for (const c of [...all, { id: 'final' }]) { const v = read('c-' + c.id); if (v) { const { p, k, ...rest } = v; out['c-' + c.id] = rest; } } for (const c of CATS) { const v = read('n-' + c.id); if (v) out['n-' + c.id] = v; }
     const text = 'BACHPARDY ' + JSON.stringify({ v: 1, docs: out, teams: setup().teams });
@@ -610,7 +644,8 @@ app.addEventListener('input', e => {
 app.addEventListener('change', async e => {
   const d = e.target.dataset;
   if (d.team != null && !e.target.value.trim()) { e.target.value = 'Team ' + (+d.team + 1); e.target.dispatchEvent(new Event('input', { bubbles: true })); }
-  const f = (d.photo || d.own) && e.target.files[0]; if (!f) return;
+  const f = (d.photo || d.own || d.load) && e.target.files[0]; if (!f) return;
+  if (d.load) { try { view.load = await Backup.look(f); keep(); } catch (err) { console.warn(err); e.target.value = ''; say(err.message, 7000); } return; }
   if (d.own) {
     try { const kept = await Sound.keepOwn(d.own, f); useSound(); say(kept ? 'Got it. Playing your file.' : "Playing your file. This browser can't keep it, so choose it again next time."); listen(d.own, 9000); } catch { keep(); say("That file doesn't play here. Try an MP3."); }
     return;

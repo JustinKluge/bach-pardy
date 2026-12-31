@@ -69,6 +69,30 @@ window.fromHeic = async f => {
   await heicTool; const out = await heic2any({ blob: f, toType: 'image/jpeg', quality: .9 }); return Array.isArray(out) ? out[0] : out;
 };
 
+// Everything in one file: a line saying what it is, a list of the contents, then the photos, videos and music one after another
+const Backup = {
+  MARK: 'BACH-PARDY BACKUP 1\n',
+  async pack(docs) {
+    const parts = [], list = [], add = (what, blob) => { list.push({ ...what, type: blob.type || '', size: blob.size }); parts.push(blob); }; let lost = 0;
+    for (const v of Object.values(docs)) if (v?.p) { const b = await picShelf('readonly', s => s.get(v.p)).catch(() => null); if (b) add({ id: v.p, kind: v.k === 'video' ? 'video' : 'photo' }, b); else lost++; }
+    for (const o of await Sound.ownFiles()) add({ kind: 'music', slot: o.kind, name: o.name }, o.file);
+    const head = new Blob([JSON.stringify({ v: 1, at: Date.now(), docs, list })]);
+    return { file: new Blob([this.MARK, String(head.size).padStart(12, '0'), '\n', head, ...parts], { type: 'application/octet-stream' }), list, lost };
+  },
+  // Look inside without changing anything
+  async look(f) {
+    const n = this.MARK.length, start = await f.slice(0, n + 13).text(); if (!start.startsWith(this.MARK)) throw new Error("That isn't a Bach-Pardy backup. Pick the file that ends in .bachpardy.");
+    const size = +start.slice(n, n + 12), from = n + 13; let m; try { m = JSON.parse(await f.slice(from, from + size).text()); } catch { throw new Error('That backup is damaged or incomplete. Copy it over again.'); }
+    let at = from + size; for (const x of m.list) { x.blob = f.slice(at, at + x.size, x.type); at += x.size; } if (at !== f.size) throw new Error("That backup didn't copy over completely. Send it again, then try once more."); return m;
+  },
+  // The big files go in first: if there is no room, nothing else has been touched
+  async unpack(m, step) {
+    let i = 0; for (const x of m.list) { step?.(++i, m.list.length); if (x.kind === 'music') { if (['open', 'bed', 'think'].includes(x.slot)) await Sound.keepOwn(x.slot, new File([await x.blob.arrayBuffer()], String(x.name || 'music').slice(0, 80), { type: x.type })).catch(() => {}); continue; }
+      const id = String(x.id).slice(0, 40), copy = new Blob([await x.blob.arrayBuffer()], { type: x.type }); navigator.storage?.persist?.().catch(() => {}); await picShelf('readwrite', s => s.put(copy, id)); pics.set(id, URL.createObjectURL(copy)); }
+  }
+};
+window.Backup = Backup;
+
 // The saved game, shared between the laptop and the host's own phone over a second, private link
 const boot = Link.rnd(6), docs = {}, revs = {}; let topRev = 0, tellApp = null, hostLink = null, theirBoot = '', theirTop = 0, synced = false;
 const snap = () => ({ docs: Object.entries(docs).map(([id, v]) => ({ id, data: () => v })), metadata: { fromCache: false } });

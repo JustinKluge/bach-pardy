@@ -44,6 +44,7 @@ const Sound = (() => {
     silent: n => !fxId(n),
     async keepOwn(kind, f) { const url = URL.createObjectURL(f); await length(url); own[kind] = { name: f.name, url }; return shelf('readwrite', s => s.put({ name: f.name, file: f }, kind)).then(() => true, () => false); },
     async dropOwn(kind) { delete own[kind]; await shelf('readwrite', s => s.delete(kind)).catch(() => {}); },
+    async ownFiles() { const out = []; for (const kind of ['open', 'bed', 'think']) { const v = await shelf('readonly', s => s.get(kind)).catch(() => null); if (v?.file) out.push({ kind, name: v.name, file: v.file }); } return out; },
     async findOwn() { for (const kind of ['open', 'bed', 'think']) { const v = await shelf('readonly', s => s.get(kind)); if (v?.file && !own[kind]) own[kind] = { name: v.name, url: URL.createObjectURL(v.file) }; } return Object.keys(own).length; },
     // kind: open (the theme tune), bed (while teams think), think (the final 30 seconds)
     play(kind, { loop = false, level = .85, resume = false } = {}) {

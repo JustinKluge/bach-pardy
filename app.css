@@ -206,6 +206,7 @@ body.live3d .dd{background:linear-gradient(90deg,#0000 30%,#1d0f5ce6 62%)}
 .joining .wires{margin-right:auto}.joined .away{background:#fff3;color:var(--ink);opacity:.7}.joining:has(.check) .qr{width:min(100%,38vh)}.checks{grid-column:1/-1}.checks:empty{display:none}.check p{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}.check span{padding:3px 11px;border-radius:99px;border:1.5px dashed #fff6;font-size:15px;opacity:.8}.check .up{border:1.5px solid #3ddc84;opacity:1}.cta .n:not(:empty){display:inline-block;margin-left:8px;padding:0 8px;border-radius:99px;background:var(--pop);color:var(--onpop)}
 a.go{display:grid;place-items:center;min-height:52px;padding:9px 20px;border-radius:999px;background:var(--pop);color:var(--onpop);font-weight:700;text-decoration:none}
 .wait{display:grid;gap:16px;justify-items:center}.wait .qr{width:min(100%,50vh)}
+.backup{display:grid;gap:10px;justify-items:start;padding:16px;border:2px solid var(--line);border-radius:14px;background:#0004}.backup h2{font:700 20px/1.2 var(--body)}.backup .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.backup .file{padding:0 20px;font-weight:700;font-size:16px}
 .move>div{display:grid;gap:12px;justify-items:start;padding:4px 16px 16px}.move label{width:100%}
 
 /* How to play */
