@@ -98,7 +98,7 @@ const THEMES = [
 
 // Music styles and effect sets, chosen under "Music and sounds". Every tune is original.
 const PACKS = [
-  ['theme', 'Match the theme', 'Changes with the look'], ['classic', 'Studio classic', 'Flute and bells'], ['sixties', '1960s', 'Vibes and bongos'], ['eighties', '1980s', 'Synthesizers'],
+  ['theme', 'Match the theme', 'Changes with the look'], ['classic', 'Studio classic', 'Light and plucky'], ['sixties', '1960s', 'Vibes and bongos'], ['eighties', '1980s', 'Synthesizers'],
   ['nineties', '1990s', 'Swinging big band'], ['primetime', 'Primetime', 'Full orchestra'], ['own', 'My own', 'Use your files']
 ];
 const KITS = [['studio', 'Studio', 'Bells and marimba'], ['synth', '1980s', 'Blips and blasters'], ['bells', 'Old-school', 'Bells and buzzers'], ['quiet', 'Quiet', 'Beeps and board only'], ['off', 'Off', 'Silent']];

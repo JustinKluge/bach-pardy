@@ -161,11 +161,10 @@ const V = {
     return `<div class="setup"><div class="form">
       ${window.Buzz ? '<div class="phone"><p>Here to play? The game runs on the laptop. Your phone is your buzzer.</p><a class="go" href="buzz.html">Get my buzzer</a></div>' : `<div class="phone"><p>On your phone? See the answers in private and run the show from your hand.</p>${btn('host', 'Use this phone as the host card', 'class="go"')}</div>`}
       <header><h1>Bach-Pardy!</h1><p class="lede">${t.tag}<small>${esc(PARTY)}</small></p></header>
-      <section><div class="lead"><h2>Theme</h2><button type="button" class="hear" data-act="hear" aria-pressed="${!!view.hear}">${svg(view.hear ? 'stop' : 'play')}${view.hear ? 'Stop the music' : 'Hear the music'}</button></div>
-        <div class="themes">${THEMES.map(x => btn('theme', `<img src="${x.img}" alt=""><span>${x.name}</span>`, `data-id="${x.id}" aria-pressed="${x.id === t.id}"`)).join('')}</div></section>
       <section class="two"><div><h2>Teams</h2><div class="teams">${s.teams.map((n, i) => `<div><input id="team-${i}" data-team="${i}" value="${esc(n)}" maxlength="24" aria-label="Team ${i + 1} name">${s.teams.length > 2 ? btn('drop', '×', `data-i="${i}" aria-label="Remove team ${i + 1}"`) : ''}</div>`).join('')}${s.teams.length < 6 ? btn('add', 'Add a team') : ''}</div></div>
         <div><h2>Show length</h2>${seg('len', s.len, [['full', 'Full show<small>2 rounds, about an hour</small>'], ['quick', 'Quick game<small>1 round, about 30 minutes</small>']])}</div></section>
-      <div class="more"><details id="rules" ${view.rules ? 'open' : ''}><summary>Rules</summary><div class="opts">
+      <div class="more"><details id="look" ${view.look ? 'open' : ''}><summary>Theme: ${esc(t.name)}</summary><div class="opts wide"><div><div class="themes">${THEMES.map(x => btn('theme', `<img src="${x.img}" alt=""><span>${x.name}</span>`, `data-id="${x.id}" aria-pressed="${x.id === t.id}"`)).join('')}</div><div class="listen"><button type="button" class="hear" data-act="hear" aria-pressed="${!!view.hear}">${svg(view.hear ? 'stop' : 'play')}${view.hear ? 'Stop the music' : 'Hear the music'}</button></div></div></div></details>
+      <details id="rules" ${view.rules ? 'open' : ''}><summary>Rules</summary><div class="opts">
         <div><h3>Time to ring in</h3>${seg('timer', s.timer, [[15, '15 sec'], [30, '30 sec'], [60, '60 sec'], [0, 'No limit']])}</div>
         <div><h3>Time to answer</h3>${seg('secs', s.answer, [[5, '5 sec (TV)'], [10, '10 sec'], [0, 'No limit']])}</div>
         <div><h3>Contestant chat halfway through round one</h3>${seg('chatty', s.chat, [[true, 'On'], [false, 'Off']])}</div></div></details>
@@ -188,7 +187,7 @@ const V = {
       <div class="floor bare"><p class="note wires">${wires()}</p>${btn('newcode', 'New code', 'class="quiet"')}${btn('setup', 'Start screen')}${btn(on ? 'resume' : 'start', on ? 'Back to the game' : 'Start the show', 'class="go" data-main')}</div></div>`;
   },
   how() {
-    const steps = ["Split into mixed teams: half Cat's crew, half Zach's crew.", 'The team in charge picks a category and an amount.', 'Wait for the lights, then ring in. Answer as a question: "What is...?"', 'Right: you win the money and pick next. Wrong: you lose it, and the others can steal.', 'Find a Daily Double and only your team plays. Bet as much as you dare.', 'In the final round, every team bets in secret and writes down one answer.'];
+    const steps = ["Split into mixed teams: half Cat's crew, half Zach's crew.", 'The team in charge picks a category and an amount.', 'Wait for the lights, then ring in. Too early locks you out! Answer as a question: "What is...?"', 'Right: you win the money and pick next. Wrong: you lose it, and the others can steal.', 'Find a Daily Double and only your team plays. Bet as much as you dare.', 'In the final round, every team bets in secret and writes down one answer.'];
     return `<div class="play"><h1 class="title">How to play</h1><ol class="steps">${steps.map((x, i) => `<li><span class="num">${i + 1}</span><p>${esc(x)}</p></li>`).join('')}</ol><div class="foot">${btn(started() || paused ? 'resume' : 'start', started() || paused ? 'Back to the game' : 'Start the show', 'class="go" data-main')}${btn('setup', 'Start screen')}</div></div>`;
   },
   intro() {
@@ -326,7 +325,9 @@ const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}
 const zoom = from => { const c = $('.card'); if (!c || !from || calm() || !c.animate) return; const r = c.getBoundingClientRect(); c.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - r.x}px,${from.y - r.y}px) scale(${from.w / r.width},${from.h / r.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.8,.25,1)' }); };
 
 /* ---------- Playing a clue, the way the show does ---------- */
-const readTime = t => Math.min(9500, 1500 + t.split(/\s+/).length * 330);          // about as long as it takes to read it out
+// The lights come on after a random 4 to 10 seconds, so nobody can guess the moment; a long clue is never cut off before it can be read out
+const readTime = t => 400 + t.split(/\s+/).length * 360, between = (a, b) => a + Math.random() * (b - a);
+const lightsIn = t => { const least = Math.max(4000, readTime(t)); return between(least, Math.max(10000, least + 2000)); };
 const openTile = id => {
   const g = game(); if (view.n !== 'board' || !base(id) || g.tiles[id]?.used) return;
   const r = $(`[data-id="${id}"]`)?.getBoundingClientRect(), from = r && { x: r.x, y: r.y, w: r.width, h: r.height };
@@ -338,7 +339,7 @@ const showClue = (id, from) => {
   const g = game(), t = g.tiles[id] = { ...g.tiles[id], used: true }, solo = t.bet != null; save('game', g);
   go('clue', { id, stage: 'read', solo, team: solo ? t.team : undefined }); zoom(from);
   const q = clueOf(id).q, ready = () => { if (view.n === 'clue' && view.id === id && view.stage === 'read') buzzers(); };
-  setup().read ? Voice.say(q).then(ready) : soon(ready, readTime(q));
+  setup().read ? Voice.say(q).then(() => { if (view.n === 'clue' && view.id === id) soon(ready, solo ? 0 : between(500, 4000)); }) : soon(ready, solo ? readTime(q) : lightsIn(q));
 };
 const buzzers = () => {
   hush(); Voice.stop();
@@ -348,11 +349,18 @@ const buzzers = () => {
 const timeUp = () => { view.up = true; Sound.fx('time'); patch(); };
 // Phones: collect presses for a moment, so the earliest press wins even if its signal took longer to arrive
 let pool = [], picking = 0;
+// Too early costs a second, then two, then four on the same clue. Tapping on before the lights starts the wait over, so tapping away never pays; once the lights are on, taps change nothing.
+const lockOut = (w, at) => { if (w.on !== view) { w.on = view; w.n = 0; w.until = 0; } if (at >= w.until) w.n++; return w.until = Math.max(w.until, at + [1000, 2000, 4000][Math.min(w.n, 3) - 1]); };
+const locked = (w, at) => w.on === view && at < w.until;
+// Before the lights, or while another team is answering. Whoever just lost the race gets a second's grace.
+const tooSoon = at => view.stage === 'read' || ((view.stage === 'ring' || (view.stage === 'open' && at < (view.opened || 0))) && at > (view.rang || 0) + 1000);
 const onPress = (g, at) => {
   if (view.n !== 'clue' || view.solo || g.team < 0 || g.team >= setup().teams.length) return;
-  if (view.stage === 'read' || (view.stage === 'open' && at < (view.opened || 0))) { g.lock = at + 250; return 'early'; }        // too early costs a quarter of a second, like on the show
-  if (view.stage !== 'open' || (view.up && !view.held) || game().tiles[view.id]?.marks?.[g.team]) return;
-  if (at < g.lock) return 'early';
+  if (view.ring === g.team || game().tiles[view.id]?.marks?.[g.team]) return;
+  const w = g.wait ??= {};
+  if (tooSoon(at)) return { what: 'early', until: lockOut(w, at) };
+  if (view.stage !== 'open' || at < (view.opened || 0) || (view.up && !view.held)) return;
+  if (locked(w, at)) return { what: 'early', until: w.until };
   pool.push({ g, at }); if (picking) return;
   const id = view.id; picking = setTimeout(() => { picking = 0; const all = pool.sort((a, b) => a.at - b.at); pool = []; if (view.id === id && view.stage === 'open') ringIn(all[0].g.team, all[0].g); }, Buzz.slack());
 };
@@ -364,7 +372,7 @@ const phoneState = () => {
 const ringIn = (i, g) => {
   if (view.n !== 'clue' || !['read', 'open'].includes(view.stage) || view.solo || i >= setup().teams.length || game().tiles[view.id]?.marks?.[i]) return;
   hush(); Voice.stop(); clock.hold(); Sound.duck(true);
-  view.stage = 'ring'; view.ring = i; view.who = g?.name || ''; view.by = g?.id || ''; view.over = false; Sound.fx('ring'); patch();
+  view.stage = 'ring'; view.ring = i; view.rang = performance.now(); view.who = g?.name || ''; view.by = g?.id || ''; view.over = false; Sound.fx('ring'); patch();
   const s = setup().answer; if (s) soon(() => { view.over = true; Sound.fx('time'); patch(); }, s * 1000);
 };
 const judge = ok => {
@@ -553,7 +561,12 @@ addEventListener('keydown', e => {
   if (k === 'm') return A.music(); if (k === 'f' && SHOW.includes(view.n)) return A.full();
   if (!SHOW.includes(view.n)) return;
   // Number keys are the players' buzzers, so ringing in before the lights is locked out, like on TV. The host's click always counts.
-  if (/^[1-6]$/.test(k) && view.n === 'clue') { const i = k - 1; if (view.stage === 'read' && !view.solo) { const p = $$('.pod')[i]; if (p) { p.classList.remove('early'); void p.offsetWidth; p.classList.add('early'); } return; } return ringIn(i); }
+  if (/^[1-6]$/.test(k) && view.n === 'clue') {
+    const i = k - 1, at = performance.now(), w = (view.keys ??= {})[i] ??= {}; if (view.solo || i >= setup().teams.length || view.ring === i || game().tiles[view.id]?.marks?.[i]) return;
+    const soon = tooSoon(at); if (soon) lockOut(w, at);
+    if (soon || locked(w, at)) { const p = $$('.pod')[i]; if (p) { p.classList.remove('early'); void p.offsetWidth; p.classList.add('early'); } return; }
+    return ringIn(i);
+  }
   if (view.stage === 'ring' && view.n === 'clue') { if (k === 'y' || k === 'arrowright') return judge(true); if (k === 'n' || k === 'arrowleft') return judge(false); }
   if (k === ' ' || k === 'enter') { const b = e.target.closest?.('button'); if (b && !b.matches('[data-main]')) return; e.preventDefault(); if (primary()) A.next(); }
 });

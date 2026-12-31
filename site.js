@@ -19,13 +19,13 @@ const Buzz = (() => {
     if (m.t !== 'hi' && !g) return;
     if (m.t === 'hi') {
       const fresh = !g, pick = m.pick || 0;
-      if (fresh) guests.set(m.from, g = { id: m.from, lock: 0, pick: -1 });
+      if (fresh) guests.set(m.from, g = { id: m.from, pick: -1 });
       const name = String(m.name || 'Player').trim().slice(0, 14) || 'Player', was = g.name + '|' + g.team;
       if (pick > g.pick) { g.pick = pick; g.team = Math.max(0, m.team | 0); } g.name = name; g.lag = Math.min(2000, Math.max(0, +m.lag || 0)); g.seen = t;
       link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed();
     }
     // The phone says when the button went down, on the laptop's clock; never trust more than a second and a half of delay
-    if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, Math.min(t, Math.max(+m.at || t, t - 1500))); if (said) link.send({ t: 'say', to: m.from, what: said }); }
+    if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, Math.min(t, Math.max(+m.at || t, t - 1500))); if (said) link.send({ t: 'say', to: m.from, ...said }); }
   };
   const start = async () => { link?.close(); guests.clear(); changed(); const c = code, l = await Link.open({ code, role: 'laptop', onmsg: heard, onwire: w => { wires = w; changed(); } }); if (c !== code) return l.close(); link = l; cast(); };
   setInterval(() => { cast(); const t = Link.now(); let gone = false; for (const g of guests.values()) if (t - g.seen > 15000) { guests.delete(g.id); gone = true; } if (gone) changed(); }, 3000);

@@ -21,11 +21,16 @@ const onmsg = m => {
     if (m.team !== team && inGame) seat(m.team); net();
   }
   if (m.t === 'seat' && inGame) seat(m.team);
-  if (m.t === 'say' && m.what === 'early') early();
+  if (m.t === 'say' && m.what === 'early') early(m.until);
 };
 const seat = i => { if (i < 0) { team = null; inGame = false; } else { team = i; mem.set('team', i); } draw(); };
 const spot = () => S.k + '|' + S.v;           // which moment a press belongs to
-const early = () => { sentFor = ''; clearTimeout(waitId); document.body.classList.add('early'); clearTimeout(earlyId); navigator.vibrate?.(60); face(); earlyId = setTimeout(() => { document.body.classList.remove('early'); face(); }, 650); };
+// Locked out: count the seconds down on the button. Tapping before the lights starts the wait over.
+let lockEnd = 0, lastTap = 0; const left = () => lockEnd - Link.now();
+const early = until => {
+  sentFor = ''; clearTimeout(waitId); clearInterval(earlyId); lockEnd = Math.min(Link.now() + 4500, offset == null ? Link.now() + 1000 : until - offset); navigator.vibrate?.([60, 50, 60]); face();
+  earlyId = setInterval(() => { face(); if (left() <= 0) clearInterval(earlyId); }, 80);
+};
 const net = () => { const ok = heard && Link.now() - heard < 9000; $('#net').hidden = !link || ok || !wasUp; if (ok) wasUp = true; };
 setInterval(ping, 4000); setInterval(net, 1000);
 
@@ -40,7 +45,7 @@ const now = () => {
   const t = i => S.teams[i], mineOut = S.out.includes(team);
   if (S.v === 'read') return { say: S.cat ? `${S.cat}, ${cash(S.val)}. Wait for the lights...` : 'Wait for the lights...', word: 'Wait', live: true };
   if (S.v === 'open') return mineOut ? { say: 'Your team missed this one. Another team can steal it.', word: 'Out' } : !S.live ? { say: "Time's up", word: 'Wait' } : { cls: 'open', say: S.out.length ? 'Steal it!' : 'Now! Buzz in!', word: sentFor === spot() ? '...' : 'BUZZ', live: true };
-  if (S.v === 'ring' && S.solo == null) return S.by && S.by === link?.me ? { cls: 'mine', say: "You're first! Say your answer.", word: 'You!' } : S.ring === team ? { cls: 'team', say: S.who ? `${S.who} buzzed for your team` : 'Your team is up. Say your answer.', word: 'Your team' } : { say: S.who ? `${S.who} from ${t(S.ring)} was first` : `${t(S.ring)} was first`, word: 'Wait' };
+  if (S.v === 'ring' && S.solo == null) return S.by && S.by === link?.me ? { cls: 'mine', say: "You're first! Say your answer.", word: 'You!' } : S.ring === team ? { cls: 'team', say: S.who ? `${S.who} buzzed for your team` : 'Your team is up. Say your answer.', word: 'Your team' } : { say: S.who ? `${S.who} from ${t(S.ring)} was first` : `${t(S.ring)} was first`, word: 'Wait', live: !mineOut };
   if ((S.v === 'ring' || S.v === 'dd') && S.solo != null) return S.solo === team ? { cls: 'team', say: 'Daily Double! It belongs to your team.', word: 'Your team' } : { say: `Daily Double! Only ${t(S.solo)} plays this one.`, word: 'Wait' };
   if (S.v === 'answer') return { say: S.won == null ? 'Nobody got that one' : S.won === team ? 'Your team got it!' : `${t(S.won)} got it`, word: 'Wait', cls: S.won === team ? 'team' : '' };
   if (S.v === 'board') return { say: S.pick === team ? 'Your team picks the next clue' : S.pick == null ? 'Next clue coming up' : `${t(S.pick)} picks the next clue`, word: 'Ready' };
@@ -49,12 +54,14 @@ const now = () => {
   return { say: "You're in! Keep this page open and watch the TV.", word: 'Ready' };
 };
 const face = () => {
-  if (!inGame) return; const f = now(), isEarly = document.body.classList.contains('early'); document.body.className = `${f.cls || ''}${isEarly ? ' early' : ''}`;
-  $('#say').textContent = isEarly ? 'Too early! Wait for the lights.' : f.say; $('#buzz span').textContent = isEarly ? 'Early!' : f.word; $('#sc').textContent = S ? cash(S.sc[team] || 0) : ''; $('#tm').textContent = S?.teams[team] || '';
+  if (!inGame) return; const f = now(), isEarly = left() > 0; document.body.className = isEarly ? 'early' : f.cls || '';
+  $('#say').textContent = isEarly ? S?.v === 'open' ? 'Locked out for buzzing early...' : 'Too early! Stop tapping to unlock.' : f.say; $('#buzz span').textContent = isEarly ? Math.ceil(left() / 1000) : f.word; $('#sc').textContent = S ? cash(S.sc[team] || 0) : ''; $('#tm').textContent = S?.teams[team] || '';
 };
 const press = e => {
   e?.preventDefault(); const f = now(); $('#buzz').classList.add('down'); setTimeout(() => $('#buzz')?.classList.remove('down'), 140);
-  if (!f.live || !S || sentFor === spot()) return; const at = Link.now() + (offset ?? 0); navigator.vibrate?.(25);
+  if (!f.live || !S) return;
+  if (left() > 0) { if (S.v !== 'open' && Link.now() - lastTap > 200) { lastTap = Link.now(); link.tell({ t: 'buzz', at: offset == null ? null : lastTap + offset }, 160, 4); } return; }
+  if (sentFor === spot()) return; const at = Link.now() + (offset ?? 0); navigator.vibrate?.(25);
   sentFor = spot(); link.tell({ t: 'buzz', at: offset == null ? null : at }, 160, 8); face(); clearTimeout(waitId); waitId = setTimeout(() => { sentFor = ''; face(); }, 900);
 };
 const draw = msg => {
