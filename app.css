@@ -89,15 +89,15 @@ details{border:2px solid color-mix(in srgb,var(--line) 60%,transparent);border-r
 .play{position:relative;height:100vh;height:100dvh;padding:clamp(8px,1.3vw,24px);display:flex;flex-direction:column;gap:clamp(8px,1.5vh,18px);overflow:hidden}
 .floor{position:relative;z-index:2;flex:none;display:flex;gap:clamp(8px,1.2vw,22px);align-items:stretch;justify-content:center}
 .floor.bare{justify-content:flex-end;align-items:center}
-.pods{flex:1;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:clamp(6px,1vw,20px);max-width:calc(var(--n)*460px)}
+.pods{flex:1;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:clamp(6px,1vw,20px);max-width:calc(var(--n)*600px)}
 .pod{position:relative;min-height:clamp(118px,17.5vh,190px);display:flex;flex-direction:column;border-radius:14px 14px 5px 5px;background:var(--pod);box-shadow:inset 0 2px 0 #ffffff47,inset 0 0 0 1px #ffffff1c,0 12px 30px #0009;transition:transform .2s,opacity .2s,box-shadow .2s}
 .lights{display:flex;justify-content:center;gap:4px;padding:8px 12px 0}
 .lights i{flex:1;max-width:30px;height:7px;border-radius:4px;background:#ffffff26}
 .face{flex:1;width:100%;min-height:0;padding:2px 8px 8px;border:0;border-radius:0 0 5px 5px;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center}
 button.face:hover:not(:disabled){background:#ffffff1f}button.face:active:not(:disabled){transform:none}
-.pod .num{font-size:clamp(20px,min(3.5vw,6.4vh,15vw/var(--n)),70px);color:#fff;text-shadow:0 2px 0 #0008}.pod .neg{color:#ff8d82}
-.pod .who{font-size:clamp(13px,min(1.7vw,3.2vh,9vw/var(--n)),32px);line-height:1.1;overflow-wrap:anywhere}
-.pod em{position:absolute;left:50%;top:-11px;transform:translateX(-50%);padding:3px 12px;border-radius:99px;background:var(--pop);color:var(--onpop);font:700 clamp(13px,1vw,17px)/1.25 var(--body);white-space:nowrap;box-shadow:0 3px 10px #0008}
+.pod .num{font-size:clamp(20px,min(3.8vw,6.8vh,15vw/var(--n)),84px);color:#fff;text-shadow:0 2px 0 #0008}.pod .neg{color:#ff8d82}
+.pod .who{font-size:clamp(13px,min(2vw,3.5vh,9vw/var(--n)),44px);line-height:1.1;overflow-wrap:anywhere}
+.pod em{position:absolute;left:50%;top:-11px;transform:translateX(-50%);padding:3px 12px;border-radius:99px;background:var(--pop);color:var(--onpop);font:700 clamp(13px,1.15vw,25px)/1.25 var(--body);white-space:nowrap;box-shadow:0 3px 10px #0008}
 .pod kbd{display:inline-block;margin-right:.5em;padding:.12em .42em;border:1.5px solid #fff8;border-radius:5px;font:700 .68em/1.1 var(--body);vertical-align:.12em}
 .pod.pick{box-shadow:inset 0 2px 0 #ffffff47,0 0 0 3px var(--pop),0 12px 30px #0009}
 .pod.on{transform:translateY(-6px) scale(1.03);z-index:2;box-shadow:0 0 0 4px #fff,0 0 60px var(--num)}
@@ -115,10 +115,11 @@ button.face:hover:not(:disabled){background:#ffffff1f}button.face:active:not(:di
 .menu{position:absolute;right:0;bottom:calc(100% + 10px);z-index:5;width:max-content;max-width:80vw;padding:8px;display:grid;border-radius:16px;background:color-mix(in srgb,var(--bg) 88%,#fff);border:2px solid var(--line);box-shadow:0 18px 50px #000c}
 .menu button{border:0;border-radius:10px;background:none;text-align:left}
 
+body.idle,body.idle *{cursor:none!important}body.idle .board button:hover:not(:disabled){filter:none;transform:none}body.idle button.face:hover{background:none}
 /* The board */
 .board{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:minmax(0,.95fr) repeat(5,minmax(0,1fr));gap:clamp(4px,.55vw,10px);padding:clamp(4px,.55vw,10px);border-radius:calc(var(--r) + 8px);background:var(--frame);box-shadow:0 18px 60px #0009}
 .board h2,.board button{border-radius:var(--r);box-shadow:var(--tline)}
-.board h2{position:relative;display:grid;place-items:center;padding:4px 6px;text-align:center;background:var(--plate);color:var(--onplate);font-size:clamp(13px,min(1.95vw,3.7vh),40px);overflow:hidden}
+.board h2{position:relative;display:grid;place-items:center;padding:4px max(6px,.7vw);text-align:center;background:var(--plate);color:var(--onplate);font-size:clamp(13px,min(1.95vw,3.7vh),40px);overflow:hidden}
 .board button{min-height:0;padding:0;border:0;background:var(--tile);display:grid;place-items:center;font-family:var(--display);font-weight:var(--dw);font-size:clamp(17px,min(4.3vw,8.1vh),92px);line-height:1;color:var(--num);text-shadow:var(--numsh);font-variant-numeric:tabular-nums}
 .board button:hover:not(:disabled){background:var(--tile);filter:brightness(1.35);transform:scale(1.025);z-index:1}
 .board .used{filter:brightness(.42) saturate(.7);box-shadow:none}
@@ -143,7 +144,7 @@ button.face:hover:not(:disabled){background:#ffffff1f}button.face:active:not(:di
 .big.m{font-size:min(5.5cqw,12.6cqh)}.big.s{font-size:min(4.5cqw,10.4cqh)}.big.xs{font-size:min(3.5cqw,8cqh)}
 [data-t=classic] .big{text-transform:uppercase;text-shadow:.05em .06em 0 #000b;font-size:min(6cqw,14cqh);line-height:1.25}[data-t=classic] .big.m{font-size:min(4.5cqw,10.6cqh)}[data-t=classic] .big.s{font-size:min(3.7cqw,8.7cqh)}[data-t=classic] .big.xs{font-size:min(2.9cqw,6.8cqh)}
 .was{font-size:clamp(17px,min(2.5cqw,5.4cqh),44px);line-height:1.25;opacity:.82;text-wrap:balance}
-.cue{min-height:1.4em;padding:.15em 0;font-weight:700;font-size:clamp(16px,min(2.1cqw,4.6cqh),36px)}.open .cue{color:var(--num)}.up .cue{color:#ffb1a8}
+.cue{min-height:1.4em;padding:.15em 0;font-weight:700;font-size:clamp(16px,min(2.1cqw,4.6cqh),36px)}.open .cue{color:var(--num)}.card:is(.open,.ring) .cue{font-size:clamp(18px,min(3cqw,7cqh),64px)}.cue .star{padding:.06em .5em .1em;border-radius:99px;background:var(--pop);color:var(--onpop)}.up .cue{color:#ffb1a8}
 .time{position:absolute;left:0;right:0;bottom:0;height:clamp(7px,1.3cqh,14px);background:#0006}.time i{display:block;height:100%;background:var(--num);transform-origin:left}
 .card.ans{background:var(--ans);color:var(--onans);animation:flip .45s ease-out}.card.ans .big{text-shadow:none}.card.ans .tag .num{color:inherit;text-shadow:none}.card.ans .tag b{background:#0000001f;color:inherit;box-shadow:none}.card.ans::before,.card.ans::after{display:none}
 .card.pic{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 clamp(12px,2vw,34px)}.card.pic .tag,.card.pic .cue{grid-column:1}.card.pic img{grid-column:2;grid-row:1/-1;width:100%;height:100%;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px #0006}

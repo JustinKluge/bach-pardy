@@ -6,7 +6,7 @@ const Link = (() => {
     relays: ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt', { url: 'wss://public.cloud.shiftr.io:443/', username: 'public', password: 'public' }],
     peer: {}
   };
-  const VER = '5';                                          // raised when laptop and phones must run the same page
+  const VER = '6';                                          // raised when laptop and phones must run the same page
   const enc = new TextEncoder(), dec = new TextDecoder(), now = () => performance.now();
   const rnd = (n, abc = 'abcdefghijklmnopqrstuvwxyz0123456789') => [...crypto.getRandomValues(new Uint8Array(n))].map(x => abc[x % abc.length]).join('');
   const keys = async code => {

@@ -147,7 +147,7 @@ const pods = () => {
 };
 const floor = () => `<div class="floor">${pods()}${cluster()}</div>`;
 const art = podiums => { const t = theme(); return t.id === 'classic' ? `<div class="art">${Scene.studio(podiums)}</div>` : `<div class="art" ${t.id === 'disco' ? 'data-ball' : ''} role="img" aria-label="${t.alt}" style="--img:url(${t.big}),url(${t.img})"></div>`; };
-const note = v => { const t = setup().teams; return v.stage === 'read' ? v.solo ? `${esc(t[v.team])}, this one is all yours` : 'Wait for the lights' : v.stage === 'open' ? v.up ? "Time's up" : 'Ring in!' : v.stage === 'ring' ? v.over ? "Time's up" : v.who ? `${esc(v.who)} for ${esc(t[v.ring])}: what's your answer?` : `${esc(t[v.ring])}, what's your answer?` : ''; };
+const note = v => { const t = setup().teams; return v.stage === 'read' ? v.solo ? `${esc(t[v.team])}, this one is all yours` : 'Wait for the lights' : v.stage === 'open' ? v.up ? "Time's up" : 'Ring in!' : v.stage === 'ring' ? v.over ? "Time's up" : v.who ? `<b class="star">${esc(v.who)}</b> for ${esc(t[v.ring])}: what's your answer?` : `${esc(t[v.ring])}, what's your answer?` : ''; };
 
 const joined = () => setup().teams.map((t, i) => { const p = Buzz.team(i); return `<div><b class="who">${esc(t)}</b><p>${p.length ? p.map(g => `<span class="${g.away ? 'away' : ''}">${esc(g.name)}</span>`).join('') : '<small>Nobody yet</small>'}</p></div>`; }).join('');
 const phones = () => window.Buzz ? Buzz.active().length : 0;
@@ -334,10 +334,10 @@ const keep = () => {
 };   // same screen, so its entrance does not play again
 // Pick a screen up again: a running clock is not restarted, so the host decides when to move on
 const restore = v => {
-  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0 } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0, since: 0 } : v.stage === 'frun' ? { stage: 'fpens', pens: 0 } : v.step === 'hold' ? { step: 'ask' } : {}) });
 };
 // Hold the screen on during the show, and while guests are joining
-const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered here */ } };
+let lock = null; const awake = async () => { try { if (navigator.wakeLock && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch { /* not offered here, or the battery is low */ } };
 const zoom = from => { const c = $('.card'); if (!c || !from || calm() || !c.animate) return; const r = c.getBoundingClientRect(); c.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - r.x}px,${from.y - r.y}px) scale(${from.w / r.width},${from.h / r.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.8,.25,1)' }); };
 
 /* ---------- Playing a clue, the way the show does ---------- */
@@ -354,11 +354,11 @@ const openTile = id => {
 const showClue = (id, from) => {
   const g = game(), t = g.tiles[id] = { ...g.tiles[id], used: true }, solo = t.bet != null; save('game', g);
   go('clue', { id, stage: 'read', solo, team: solo ? t.team : undefined }); zoom(from);
-  const q = clueOf(id).q, ready = () => { if (view.n === 'clue' && view.id === id && view.stage === 'read') buzzers(); };
+  const q = clueOf(id).q, ready = () => { if (view.n === 'clue' && view.id === id && view.stage === 'read') buzzers(true); };
   setup().read ? Voice.say(q).then(() => { if (view.n === 'clue' && view.id === id) soon(ready, solo ? 0 : between(500, 4000)); }) : soon(ready, solo ? readTime(q) : lightsIn(q));
 };
-const buzzers = () => {
-  hush(); Voice.stop();
+const buzzers = auto => {
+  hush(); Voice.stop(); view.since = performance.now(); view.auto = auto === true;
   if (view.solo) { view.stage = 'ring'; view.ring = view.team; return patch(); }
   view.stage = 'open'; view.opened = performance.now(); patch(); const s = setup().timer; if (s) clock.start(s, timeUp);
 };
@@ -383,7 +383,7 @@ const onPress = (g, at, k) => {
 };
 const phoneState = () => {
   const v = view, s = setup(), g = game(), clue = v.n === 'clue', t = clue ? g.tiles[v.id] || {} : {}, m = t.marks || {}, c = clue ? base(v.id) : null, won = Object.keys(m).find(k => m[k] > 0);
-  return { v: clue ? v.stage : v.n, theme: s.theme, teams: s.teams, sc: s.teams.map((_, i) => score(i, g)), pick: g.ctl, out: Object.keys(m).filter(k => m[k] < 0).map(Number), won: won == null ? null : +won, ring: v.ring ?? null, who: v.who || '', by: v.by || '',
+  return { v: clue ? v.stage : v.n, theme: s.theme, teams: s.teams, on: s.teams.map((_, i) => Buzz.team(i).filter(p => !p.away).map(p => p.name).slice(0, 8)), sc: s.teams.map((_, i) => score(i, g)), pick: g.ctl, out: Object.keys(m).filter(k => m[k] < 0).map(Number), won: won == null ? null : +won, ring: v.ring ?? null, who: v.who || '', by: v.by || '',
     solo: clue ? v.solo ? v.team : null : v.n === 'dd' ? v.team ?? null : null, live: clue && v.stage === 'open' && (!v.up || !!v.held), cat: c ? catName(c.cat) : '', val: c ? t.bet ?? c.value : 0, k: clue ? v.id + ':' + Object.keys(m).length : '',
     ...(v.n === 'final' ? { st: v.stage, fcat: clueOf('final').name, fq: v.stage === 'fcat' ? '' : clueOf('final').q, ends: v.stage === 'frun' && clock.done ? clock.until : 0, rv: v.stage === 'freveal' ? g.final.order?.[v.k] ?? null : null } : {}) };
 };
@@ -402,7 +402,7 @@ const judge = ok => {
   view.stage = 'open'; view.opened = performance.now(); Sound.duck(false); patch();
   if (setup().timer && !view.up) clock.done ? clock.run(5000) : clock.start(setup().timer, timeUp);
 };
-const reveal = () => { hush(); clock.stop(); Voice.stop(); view.stage = 'answer'; view.ring = null; render(); };
+const reveal = () => { hush(); clock.stop(); Voice.stop(); view.stage = 'answer'; view.ring = null; view.since = performance.now(); view.auto = false; render(); };
 const back = () => {
   const g = game(), mine = inRound(g.round), done = mine.filter(c => g.tiles[c.id]?.used).length;
   if (done === mine.length) return go('round');
@@ -497,7 +497,7 @@ const A = {
     if (v.n === 'cats') { if (v.i < 5) { v.i++; $('.reel').style.setProperty('--i', v.i); $$('.mon')[v.i].classList.add('on'); $$('.dots i')[v.i]?.classList.add('on'); $('.ctl [data-main]').textContent = primary()[1]; Sound.fx('cat', .8); return publish(); } go('board', { fill: true }); Sound.fx('fill', .8); return; }
     if (v.n === 'board') return go('round');
     if (v.n === 'dd') return A.ddgo({});
-    if (v.n === 'clue') return v.stage === 'read' ? buzzers() : v.stage === 'open' ? reveal() : v.stage === 'answer' ? back() : undefined;
+    if (v.n === 'clue') { if (v.stage === 'read') return buzzers(); if (performance.now() - (v.since || 0) < (v.auto ? 1000 : 450)) return; return v.stage === 'open' ? reveal() : v.stage === 'answer' ? back() : undefined; }
     if (v.n === 'chat') { if (v.i < setup().teams.length - 1) { v.i++; return render(); } return go('board'); }
     if (v.n === 'round') return g.round === 1 && full() ? A.round2() : A.final();
     if (v.n === 'final') {
@@ -580,6 +580,7 @@ app.addEventListener('click', e => {
   if (view.menu && !e.target.closest('.ctl')) { view.menu = false; const c = $('.ctl'); if (c) c.outerHTML = cluster(); }
   if (b && !b.disabled) A[b.dataset.act](b.dataset);
 });
+app.addEventListener('focusout', () => setTimeout(() => { if (view.n === 'host' && view.stale && !typing()) { view.stale = false; render(); } }, 450));
 app.addEventListener('toggle', e => { const d = e.target; if (!d.matches?.('.setup details')) return; const was = view[d.id]; view[d.id] = d.open; if (d.open && !was) d.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, true);
 app.addEventListener('input', e => {
   const d = e.target.dataset, v = e.target.value;
@@ -624,7 +625,11 @@ addEventListener('keydown', e => {
   if (view.stage === 'ring' && view.n === 'clue') { if (k === 'y' || k === 'arrowright') return judge(true); if (k === 'n' || k === 'arrowleft') return judge(false); }
   if (k === ' ' || k === 'enter') { const b = e.target.closest?.('button'); if (b && !b.matches('[data-main]')) return; e.preventDefault(); if (primary()) A.next(); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (view.n === 'join' || (presenting && SHOW.includes(view.n)))) awake(); });
+const stayOn = () => { if (['join', 'host'].includes(view.n) || (presenting && SHOW.includes(view.n))) awake(); };
+document.addEventListener('visibilitychange', stayOn); document.addEventListener('pointerdown', stayOn); setInterval(stayOn, 30000);
+// The pointer hides itself when it is not being used, so it does not sit on the TV
+let idle; const moved = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => { if (SHOW.includes(view.n) || view.n === 'join') document.body.classList.add('idle'); }, 2500); };
+for (const n of ['pointermove', 'pointerdown']) document.addEventListener(n, moved);
 
 /* ---------- Start ---------- */
 Sound.onblock(b => { $('#blocked').hidden = !b; });
@@ -640,10 +645,10 @@ const boot = d => {
 };
 if (window.Buzz) {
   Buzz.onpress = onPress; Buzz.onpaper = onPaper; Buzz.onhi = p => { if (view.n === 'final') sendSheet(p.team, game(), p.id); };
-  Buzz.onchange = () => { const j = $('.joined'), w = $('.wires'), n = $('.cta .n'), c = $('.checks'); if (j) j.innerHTML = joined(); if (c && view.check) c.innerHTML = check(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
+  let crew = 0; Buzz.onchange = () => { const all = phones(); if (all > crew && view.n === 'join') Sound.fx('pick'); if (all !== crew || view.n === 'join' || view.n === 'setup') { crew = all; Buzz.show(phoneState()); } const j = $('.joined'), w = $('.wires'), n = $('.cta .n'), c = $('.checks'); if (j) j.innerHTML = joined(); if (c && view.check) c.innerHTML = check(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
   Buzz.onlost = lost => { $('#lost').hidden = !lost; };
   Buzz.onmoved = () => { $('#moved').hidden = false; Sound.stop(0); Voice.stop(); hush(); clock.stop(); $('#moved button').onclick = () => location.reload(); $('#moved button').focus(); };
-  if (HOST_KEY) view = { n: 'host' };                     // this phone scanned the laptop's private code
+  if (HOST_KEY) { view = { n: 'host' }; awake(); }                     // this phone scanned the laptop's private code
 }
 window.claude?.hot?.snapshot(() => ({ view, paused }));
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
@@ -667,7 +672,7 @@ window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.
       first = false; publish.last = ''; publish();
       try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('bp:')) { const id = k.slice(3); read(id); if (mem[id] && mem[id].t > (seen[id] || 0)) put(id, mem[id]); } } } catch { /* storage off */ }
     }
-    if (view.n === 'host') { if (moved || changed) { const a = document.activeElement?.id; render(); if (a?.startsWith('h-')) $('#' + a)?.focus(); } }
+    if (view.n === 'host') { if (moved || changed) { const a = document.activeElement?.id || ''; if (a.startsWith('h-') && view.at === spot(remote)) view.stale = true; else { view.at = spot(remote); view.stale = false; render(); } } }
     else if (changed && !typing() && (['setup', 'edit', 'board'].includes(view.n))) { lastScores = []; keep(); }
   }, err => console.warn('live saving is off', err));
   if (view.n === 'host') render();

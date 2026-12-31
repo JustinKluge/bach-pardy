@@ -64,7 +64,7 @@ const now = () => {
 };
 const face = () => {
   if (!inGame) return; const f = now(), isEarly = left() > 0; document.body.className = isEarly ? 'early' : f.cls || '';
-  $('#say').textContent = isEarly ? S?.v === 'open' ? 'Locked out for buzzing early...' : 'Too early! Stop tapping to unlock.' : f.say; $('#buzz span').textContent = isEarly ? Math.ceil(left() / 1000) : f.word; $('#sc').textContent = S ? cash(S.sc[team] || 0) : ''; $('#tm').textContent = S?.teams[team] || '';
+  $('#say').textContent = isEarly ? S?.v === 'open' ? 'Locked out for buzzing early...' : 'Too early! Stop tapping to unlock.' : f.say; $('#buzz span').textContent = isEarly ? Math.ceil(left() / 1000) : f.word; $('#change').style.visibility = ['read', 'open', 'ring', 'dd'].includes(S?.v) ? 'hidden' : ''; $('#sc').textContent = S ? cash(S.sc[team] || 0) : ''; $('#tm').textContent = S?.teams[team] || '';
 };
 const press = e => {
   e?.preventDefault(); const f = now(); $('#buzz').classList.add('down'); setTimeout(() => $('#buzz')?.classList.remove('down'), 140);
@@ -125,8 +125,11 @@ const draw = msg => {
     app.innerHTML = `<div class="join"><h1>Bach-Pardy!</h1>${msg ? `<p style="text-align:center" role="status">${esc(msg)}</p>` : ''}<form><label>Game code from the TV<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" value="${esc(code)}"></label><p style="height:14px"></p><button class="go" style="width:100%">Join</button></form></div>`;
     $('form').onsubmit = e => { e.preventDefault(); const c = clean($('#code').value); if (c.length === 6) connect(c); else draw('The code has 6 letters.'); }; return;
   }
+  // Teams fill up while people are still typing their names, so change the words and leave the field alone
+  const crew = i => { const p = S.on?.[i] || []; return p.length ? p.join(', ') : 'Nobody yet'; }, btns = [...app.querySelectorAll('.teams [data-i]')];
+  if ($('#name') && btns.length === S.teams.length) { btns.forEach((b, i) => { b.querySelector('span').textContent = S.teams[i]; b.querySelector('small').textContent = crew(i); }); return; }
   const typed = $('#name')?.value ?? name, focus = document.activeElement?.id === 'name';
-  app.innerHTML = `<form class="join"><h1>Bach-Pardy!</h1><label>Your name<input id="name" maxlength="14" autocomplete="given-name" value="${esc(typed)}"></label><div><p style="margin-bottom:8px;font-weight:700">Your team</p><div class="teams">${S.teams.map((t, i) => `<button type="button" data-i="${i}" aria-pressed="${i === team}">${esc(t)}</button>`).join('')}</div></div><button class="go" ${team == null ? 'disabled' : ''}>Get my buzzer</button></form>`;
+  app.innerHTML = `<form class="join"><h1>Bach-Pardy!</h1><label>Your name<input id="name" maxlength="14" autocomplete="given-name" value="${esc(typed)}"></label><div><p style="margin-bottom:8px;font-weight:700">Your team</p><div class="teams">${S.teams.map((t, i) => `<button type="button" data-i="${i}" aria-pressed="${i === team}"><span>${esc(t)}</span><small>${esc(crew(i))}</small></button>`).join('')}</div></div><button class="go" ${team == null ? 'disabled' : ''}>Get my buzzer</button></form>`;
   if (focus) { $('#name').focus(); $('#name').setSelectionRange(99, 99); }
   for (const b of app.querySelectorAll('[data-i]')) b.onclick = () => { team = +b.dataset.i; for (const x of app.querySelectorAll('[data-i]')) x.setAttribute('aria-pressed', x === b); $('.go').disabled = false; };
   $('form').onsubmit = e => {
@@ -134,7 +137,8 @@ const draw = msg => {
     ping(); setTimeout(ping, 300); setTimeout(ping, 900); awake(); draw();
   };
 };
-const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered */ } };
+let lock = null; const awake = async () => { try { if (navigator.wakeLock && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch { /* not offered here, or the battery is low */ } };
+document.addEventListener('pointerdown', () => { if (inGame) awake(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && inGame) { samples = []; offset = null; ping(); awake(); setTimeout(ping, 400); setTimeout(ping, 1500); } });
 addEventListener('pagehide', () => { if (inGame) link?.send({ t: 'bye' }); });
 addEventListener('pageshow', e => { if (e.persisted) ping(); });
