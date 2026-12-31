@@ -1,0 +1,605 @@
+{
+const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const typing = () => /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
+const cash = n => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US');
+const clone = o => JSON.parse(JSON.stringify(o));
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pic = id => window.picUrl ? window.picUrl(id) : '/_blob/' + id;      // the party website keeps photos on this computer
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const me = Math.random().toString(36).slice(2, 10);       // this open copy of the game
+
+/* ---------- Saving: this browser at once, the page's database when there is one. Newest wins. ---------- */
+const mem = {}, writing = {}, timers = {};
+let db = null, assets = null, remote = null;               // remote: what the TV is showing, for the host's phone
+const read = k => {
+  if (!mem[k]) try { mem[k] = JSON.parse(localStorage.getItem('bp:' + k)); } catch { /* storage off */ }
+  return mem[k]?.v;
+};
+const put = async (k, doc) => {                            // one write at a time per document; the newest one waiting wins
+  if (!db) return;
+  const w = writing[k] ??= {}; w.next = doc;
+  if (w.busy) return;
+  w.busy = true;
+  while (w.next) { const d = w.next; w.next = null; try { await db.doc('kv/' + k).set(clone(d)); } catch (e) { console.warn('not saved online', k, e?.code || e); } }
+  w.busy = false;
+};
+const keepLocal = k => { try { localStorage.setItem('bp:' + k, JSON.stringify(mem[k])); } catch { /* storage off */ } };
+const save = (k, v) => {
+  mem[k] = { v, t: Math.max(Date.now(), (mem[k]?.t || 0) + 1) }; keepLocal(k);
+  clearTimeout(timers[k]); timers[k] = setTimeout(() => put(k, mem[k]), k === 'game' ? 0 : 350);      // scores go at once, typing waits for a pause
+};
+const adopt = (k, doc) => {
+  if (!doc || typeof doc !== 'object' || !doc.v || (mem[k]?.t || 0) >= (doc.t || 0)) return false;
+  mem[k] = clone(doc); keepLocal(k); return true;
+};
+
+/* ---------- Data ---------- */
+const all = CATS.flatMap(c => c.clues.map((q, i) => ({ ...q, id: c.id + '-' + VALUES[c.round][i], cat: c, value: VALUES[c.round][i] })));
+const inRound = r => all.filter(c => c.cat.round === r), catsOf = r => CATS.filter(c => c.round === r);
+const base = id => id === 'final' ? { ...FINAL, id } : all.find(c => c.id === id);
+const clueOf = id => ({ ...base(id), ...(read('c-' + id) || {}) });
+const catName = c => read('n-' + c.id)?.name || c.name;
+const answerOf = c => c.a?.trim() || c.live || 'Ask the room!';
+const setup = () => ({ theme: 'crime', teams: ['Team Bonnie', 'Team Clyde'], timer: 30, answer: 5, sound: true, music: true, bed: 'all', pack: 'theme', kit: 'studio', len: 'full', voice: true, read: false, chat: true, ...(read('setup') || {}) });
+const tweak = o => save('setup', { ...setup(), ...o });
+const theme = () => THEMES.find(t => t.id === setup().theme) || THEMES[1];
+const game = () => { const g = clone(read('game') || {}); g.round ||= 1; g.tiles ||= {}; g.adj ||= []; g.dd ||= []; g.final = { bets: {}, marks: {}, in: {}, ...(g.final || {}) }; return g; };
+const plain = (i, g = game()) => { let s = g.adj[i] || 0; for (const [id, t] of Object.entries(g.tiles)) s += (t.marks?.[i] || 0) * (t.bet ?? base(id)?.value ?? 0); return s; };
+const score = (i, g = game()) => plain(i, g) + (g.final.marks[i] || 0) * (g.final.bets[i] || 0);
+const started = (g = game()) => g.round > 1 || Object.keys(g.tiles).length > 0 || g.adj.some(Boolean);
+const top = r => VALUES[r][4];
+const full = () => setup().len !== 'quick';
+// Daily Doubles hide somewhere new every game: one in round one, two in round two (two in a one-round game).
+// As on TV, never two in one category; never in the cheapest row.
+const hide = g => {
+  const pick = (r, n) => shuffle(catsOf(r)).map(c => shuffle(VALUES[r].slice(1).map(v => c.id + '-' + v).filter(id => !g.tiles[id]?.used))[0]).filter(Boolean).slice(0, n);
+  g.dd = full() ? [...pick(1, 1), ...pick(2, 2)] : pick(1, 2);
+};
+const trailing = g => { const s = setup().teams.map((_, i) => score(i, g)); return s.indexOf(Math.min(...s)); };
+const past = [];                                           // the clues played so far and who was picking, for undo
+
+/* ---------- What is on screen ---------- */
+let view = { n: 'setup' }, paused = null, presenting = false, sayId, lastScores = [];   // paused: where the show was when the host left for another screen
+const SHOW = ['intro', 'cats', 'board', 'dd', 'clue', 'chat', 'round', 'final', 'scores'];
+const later = [], soon = (f, ms) => later.push(setTimeout(f, ms)), hush = () => { later.splice(0).forEach(clearTimeout); };
+const say = t => { $('#say').textContent = t; clearTimeout(sayId); sayId = setTimeout(() => { $('#say').textContent = ''; }, 3200); };
+const btn = (act, label, extra = '') => `<button type="button" data-act="${act}" ${extra}>${label}</button>`;
+const ICON = {
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  mute: '<path d="M9 18V9m0-4 11-2v13M3 3l18 18"/><circle cx="6" cy="18" r="3"/><path d="M14.6 14.2A3 3 0 1 0 19 18"/>',
+  full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', stop: '<path d="M7 6h10v12H7z" fill="currentColor"/>'
+};
+const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+const ico = (act, n, label, extra = '') => `<button type="button" class="ico" data-act="${act}" aria-label="${label}" title="${label}" ${extra}>${svg(n)}</button>`;
+const seg = (act, now, list) => `<div class="seg">${list.map(([v, label]) => btn(act, label, `data-v="${v}" aria-pressed="${String(now) === String(v)}"`)).join('')}</div>`;
+const packs = (act, now, list) => `<div class="packs" style="--c:${list.length > 5 ? 4 : 5}">${list.map(([v, name, about]) => btn(act, `${name}<small>${about}</small>`, `data-v="${v}" aria-pressed="${now === v}"`)).join('')}</div>`;
+const size = t => t.length > 150 ? 'xs' : t.length > 95 ? 's' : t.length > 48 ? 'm' : '';
+
+// Two clocks: time left to ring in (it pauses while a team answers), and small one-off delays
+const clock = {
+  id: 0, left: 0, total: 1, until: 0, done: null,
+  start(sec, done) { this.stop(); this.total = this.left = sec * 1000; this.done = done; this.run(); },
+  run(atLeast = 0) { if (!this.done) return; this.left = Math.max(this.left, atLeast); this.total = Math.max(this.total, this.left); this.until = performance.now() + this.left; clearTimeout(this.id); this.id = setTimeout(() => { const f = this.done; this.stop(); f(); }, this.left); this.paint(true); },
+  hold() { if (!this.done) return; clearTimeout(this.id); this.left = Math.max(0, this.until - performance.now()); this.paint(false); },
+  stop() { clearTimeout(this.id); this.done = null; },
+  paint(moving) { const bar = $('.time i'); if (!bar) return; const left = moving ? this.until - performance.now() : this.left; bar.style.transition = 'none'; bar.style.transform = `scaleX(${left / this.total})`; if (moving) { void bar.offsetWidth; bar.style.transition = `transform ${left}ms linear`; bar.style.transform = 'scaleX(0)'; } }
+};
+
+/* ---------- Music follows what is on screen ---------- */
+const tune = () => {
+  const s = setup(), v = view;
+  if (v.n === 'setup' && v.hear && s.music) return Sound.play(v.hear);
+  if (!s.music) return Sound.stop();
+  if (v.n === 'intro' || v.n === 'scores') return Sound.play('open', { level: v.n === 'intro' && s.voice ? .7 : .9 });
+  if (v.n === 'clue' && s.bed === 'all' && !v.solo && ((v.stage === 'open' && !v.up) || v.stage === 'ring')) return v.stage === 'open' && Sound.play('bed', { loop: true, level: .7, resume: true });
+  if (v.n === 'final' && v.stage === 'frun') return Sound.play('think', { level: 1 });
+  Sound.stop();
+};
+
+/* ---------- Pieces ---------- */
+// The one obvious next step on each screen: the big button, the space bar and the host's phone all use it
+const primary = () => {
+  const g = game(), v = view;
+  switch (v.n) {
+    case 'intro': return ['next', v.step > setup().teams.length ? 'Meet the categories' : 'Skip the intro'];
+    case 'cats': return ['next', v.i < 5 ? 'Next category' : 'Show the board'];
+    case 'board': return inRound(g.round).every(c => g.tiles[c.id]?.used) ? ['next', 'Finish the round'] : null;
+    case 'dd': return v.team == null ? null : ['next', 'Show the clue'];
+    case 'clue': return v.stage === 'read' ? ['next', v.solo ? 'Ready' : 'Open the buzzers'] : v.stage === 'open' ? ['next', 'Show the answer'] : v.stage === 'answer' ? ['next', 'Back to the board'] : null;
+    case 'chat': return ['next', v.i < setup().teams.length - 1 ? 'Next team' : 'Back to the game'];
+    case 'round': return ['next', g.round === 1 && full() ? 'Start round two' : 'Go to the final round'];
+    case 'final': return { fcat: ['next', 'Show the clue'], fclue: ['next', 'Start the 30 seconds'], frun: null, fpens: ['next', 'See the answers'], freveal: v.step === 'done' ? ['next', v.k < g.final.order.length - 1 ? 'Next team' : 'Crown the winner'] : null }[v.stage];
+    default: return null;
+  }
+};
+const musicBtn = () => ico('music', setup().music ? 'music' : 'mute', setup().music ? 'Music is on (M)' : 'Music is off (M)', `aria-pressed="${!!setup().music}"`);
+const menu = () => {
+  const g = game(), m = [];
+  if (view.n === 'clue') m.push(['undo', 'Wrong tile? Put it back']);
+  if (view.n === 'board') {
+    if (past.length) m.push(['undo', 'Undo the last clue']);
+    m.push(['fix', view.fix ? 'Done fixing scores' : 'Fix scores']); m.push(['chat', 'Contestant chat']);
+    if (g.round === 1 && full()) m.push(['round2', 'Skip to round two']);
+    m.push(['final', 'Skip to the final round']);
+  }
+  if (['final', 'chat', 'round', 'dd'].includes(view.n)) m.push([view.n === 'dd' ? 'undo' : 'back', view.n === 'dd' ? 'Wrong tile? Put it back' : 'Back to the board']);
+  if (window.Buzz) m.push(['join', 'Phone buzzers']);
+  m.push(['sounds', 'Music and sounds'], ['how', 'How to play'], ['setup', 'Start screen']);
+  return `<div class="menu" role="menu">${m.map(([a, l]) => btn(a, l, 'role="menuitem"')).join('')}</div>`;
+};
+const cluster = () => { const p = primary(); return `<div class="ctl">${p ? btn(p[0], p[1], 'class="go" data-main') : ''}<div class="icons">${musicBtn()}${ico('full', 'full', 'Full screen (F)')}${ico('menu', 'menu', 'Menu', `aria-expanded="${!!view.menu}"`)}</div>${view.menu ? menu() : ''}</div>`; };
+const pods = () => {
+  const s = setup(), g = game(), v = view, t = v.n === 'clue' ? g.tiles[v.id] || {} : {}, worth = v.n === 'clue' ? t.bet ?? base(v.id).value : 0, clue = v.n === 'clue';
+  return `<div class="pods" style="--n:${s.teams.length};--s:${s.answer || 0}">${s.teams.map((name, i) => {
+    const n = score(i, g), m = t.marks?.[i], on = clue && v.stage === 'ring' && v.ring === i, can = clue && ['read', 'open'].includes(v.stage) && !v.solo && !m;
+    const cls = [on && 'on', on && v.over && 'over', on && (!s.answer || v.solo) && 'steady', m > 0 && 'won', m < 0 && 'lost', v.n === 'board' && g.ctl === i && 'pick', clue && v.solo && t.team !== i && 'dim'].filter(Boolean).join(' ');
+    const act = can ? 'ring' : v.n === 'board' && !v.fix ? 'control' : '';
+    const face = `<span class="num ${n < 0 ? 'neg' : ''}" data-score="${i}">${cash(n)}</span><b class="who">${clue && v.stage !== 'answer' && !v.solo ? `<kbd>${i + 1}</kbd>` : ''}${esc(name)}</b>`;
+    return `<div class="pod ${cls}"><div class="lights" aria-hidden="true">${[1, 2, 3, 4, 5, 4, 3, 2, 1].map(k => `<i style="--k:${k}"></i>`).join('')}</div>${v.n === 'board' && g.ctl === i ? `<em>${inRound(g.round).some(c => g.tiles[c.id]?.used) ? 'Picks next' : 'Picks first'}</em>` : ''}${
+      act ? `<button type="button" class="face" data-act="${act}" data-i="${i}" ${act === 'ring' ? `aria-label="${esc(name)} rang in"` : `aria-label="${esc(name)}, ${cash(n)}. Give them the next pick"`}>${face}</button>` : `<div class="face">${face}</div>`}${
+      on ? `<div class="judge">${btn('right', 'Right', 'class="yes"')}${btn('wrong', 'Wrong', 'class="no"')}</div>` : ''}${
+      clue && v.stage === 'answer' && (!v.solo || t.team === i) ? `<div class="judge small">${btn('mark', '+' + cash(worth), `class="yes" data-i="${i}" data-m="1" aria-pressed="${m === 1}" aria-label="${esc(name)} was right"`)}${btn('mark', '−' + cash(worth), `class="no" data-i="${i}" data-m="-1" aria-pressed="${m === -1}" aria-label="${esc(name)} was wrong"`)}</div>` : ''}${
+      v.fix ? `<div class="judge small">${btn('adj', '−$100', `data-i="${i}" data-m="-100"`)}${btn('adj', '+$100', `data-i="${i}" data-m="100"`)}</div>` : ''}</div>`;
+  }).join('')}</div>`;
+};
+const floor = () => `<div class="floor">${pods()}${cluster()}</div>`;
+const art = podiums => { const t = theme(); return t.id === 'classic' ? `<div class="art">${Scene.studio(podiums)}</div>` : `<div class="art" ${t.id === 'disco' ? 'data-ball' : ''} role="img" aria-label="${t.alt}" style="--img:url(${t.big}),url(${t.img})"></div>`; };
+const note = v => { const t = setup().teams; return v.stage === 'read' ? v.solo ? `${esc(t[v.team])}, this one is all yours` : 'Wait for the lights' : v.stage === 'open' ? v.up ? "Time's up" : 'Ring in!' : v.stage === 'ring' ? v.over ? "Time's up" : v.who ? `${esc(v.who)} for ${esc(t[v.ring])}: what's your answer?` : `${esc(t[v.ring])}, what's your answer?` : ''; };
+
+const joined = () => setup().teams.map((t, i) => { const p = Buzz.team(i); return `<div><b class="who">${esc(t)}</b><p>${p.length ? p.map(g => `<span>${esc(g.name)}</span>`).join('') : '<small>Nobody yet</small>'}</p></div>`; }).join('');
+const phones = () => window.Buzz ? Buzz.guests.size : 0;
+const wires = () => Buzz.wires.length ? `${phones()} ${phones() === 1 ? 'phone' : 'phones'} connected. ${Buzz.wires.length} of ${Buzz.routes} connection routes working.` : 'Connecting... Phones need the internet to join.';
+
+/* ---------- Screens ---------- */
+const V = {
+  setup() {
+    const s = setup(), t = theme(), g = game(), blank = [...all.map(c => clueOf(c.id)), clueOf('final')].filter(c => !c.a?.trim()).length, on = started(g) || !!paused;
+    const speak = s.read ? 'all' : s.voice ? 'intro' : 'off', tunes = !s.music ? 'off' : s.bed;
+    return `<div class="setup"><div class="form">
+      ${window.Buzz ? '<div class="phone"><p>Here to play? The game runs on the laptop. Your phone is your buzzer.</p><a class="go" href="buzz.html">Get my buzzer</a></div>' : `<div class="phone"><p>On your phone? See the answers in private and run the show from your hand.</p>${btn('host', 'Use this phone as the host card', 'class="go"')}</div>`}
+      <header><h1>Bach-Pardy!</h1><p class="lede">${t.tag}<small>${esc(PARTY)}</small></p></header>
+      <section><div class="lead"><h2>Theme</h2><button type="button" class="hear" data-act="hear" aria-pressed="${!!view.hear}">${svg(view.hear ? 'stop' : 'play')}${view.hear ? 'Stop the music' : 'Hear the music'}</button></div>
+        <div class="themes">${THEMES.map(x => btn('theme', `<img src="${x.img}" alt=""><span>${x.name}</span>`, `data-id="${x.id}" aria-pressed="${x.id === t.id}"`)).join('')}</div></section>
+      <section class="two"><div><h2>Teams</h2><div class="teams">${s.teams.map((n, i) => `<div><input id="team-${i}" data-team="${i}" value="${esc(n)}" maxlength="24" aria-label="Team ${i + 1} name">${s.teams.length > 2 ? btn('drop', '×', `data-i="${i}" aria-label="Remove team ${i + 1}"`) : ''}</div>`).join('')}${s.teams.length < 6 ? btn('add', 'Add a team') : ''}</div></div>
+        <div><h2>Show length</h2>${seg('len', s.len, [['full', 'Full show<small>2 rounds, about an hour</small>'], ['quick', 'Quick game<small>1 round, about 30 minutes</small>']])}</div></section>
+      <div class="more"><details id="rules" ${view.rules ? 'open' : ''}><summary>Rules</summary><div class="opts">
+        <div><h3>Time to ring in</h3>${seg('timer', s.timer, [[15, '15 sec'], [30, '30 sec'], [60, '60 sec'], [0, 'No limit']])}</div>
+        <div><h3>Time to answer</h3>${seg('secs', s.answer, [[5, '5 sec (TV)'], [10, '10 sec'], [0, 'No limit']])}</div>
+        <div><h3>Contestant chat halfway through round one</h3>${seg('chatty', s.chat, [[true, 'On'], [false, 'Off']])}</div></div></details>
+      <details id="sounds" ${view.sounds ? 'open' : ''}><summary>Music and sounds</summary><div class="opts wide">
+        <div><h3>Music style</h3>${packs('pack', s.pack, PACKS)}
+          ${s.pack === 'own' ? `<div class="own">${MOMENTS.map(([k, name]) => `<div><b>${name}</b><span ${Sound.own[k] ? 'class="set"' : ''}>${Sound.own[k] ? esc(Sound.own[k].name) : "The theme's tune, until you choose a file"}</span><label class="file">${Sound.own[k] ? 'Change' : 'Choose a file'}<input type="file" id="own-${k}" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" data-own="${k}"></label>${Sound.own[k] ? btn('disown', 'Remove', `data-v="${k}"`) : ''}</div>`).join('')}<p class="note">Your files stay in this browser on this computer, so choose them on the laptop you'll present from. The final plays the first 30 seconds.</p></div>` : ''}
+          <div class="listen"><span>Listen</span>${MOMENTS.map(([k, name]) => `<button type="button" data-act="listen" data-v="${k}" aria-pressed="${view.hear === k}">${svg(view.hear === k ? 'stop' : 'play')}${name}</button>`).join('')}</div></div>
+        <div><h3>Sound effects</h3>${packs('kit', s.sound ? s.kit : 'off', KITS)}
+          ${s.sound ? `<div class="listen"><span>Listen</span>${NOISES.map(([k, name]) => btn('noise', name, `data-v="${k}" ${Sound.silent(k) ? 'disabled' : ''}`)).join('')}</div>` : ''}</div>
+        <div class="pair"><div><h3>When the music plays</h3>${seg('tunes', tunes, [['all', 'Every clue'], ['final', 'Final round only'], ['off', 'Off']])}</div>
+        <div><h3>Announcer</h3>${seg('speak', speak, [['intro', 'Intro only'], ['all', 'Intro and clues'], ['off', 'Off']])}</div></div></div></details></div>
+      <div class="cta">${on ? btn('resume', 'Resume the show', 'class="go"') + btn('start', view.sure ? 'Tap again to clear the scores' : 'New game') : btn('start', 'Start the show', 'class="go"')}${window.Buzz ? btn('join', `Phone buzzers<b class="n">${phones() || ''}</b>`) : ''}${btn('edit', 'Clues and answers')}${btn('host', 'Host card')}${btn('how', 'How to play')}<claude-share></claude-share></div>
+      <p class="note">${view.hear && s.music ? "Playing now. Can't hear it? Turn up the volume, and check that this tab isn't muted." : blank ? `${blank} answers are still blank. Those clues still work: the right person answers out loud.` : 'Every clue has an answer.'}</p>
+    </div>${art()}</div>`;
+  },
+  join() {
+    const s = setup(), on = started() || paused, B = Buzz;
+    return `<div class="play joining"><div class="scan">${B.qr(B.url)}<p>Scan with your phone's camera, or go to</p><p class="link">${esc(B.plain)}</p><p class="code" aria-label="Code ${B.code.split('').join(' ')}">${B.code}</p></div>
+      <div class="crew"><h1>Grab your buzzer</h1><div class="joined">${joined()}</div></div>
+      <div class="floor bare"><p class="note wires">${wires()}</p>${btn('newcode', 'New code', 'class="quiet"')}${btn('setup', 'Start screen')}${btn(on ? 'resume' : 'start', on ? 'Back to the game' : 'Start the show', 'class="go" data-main')}</div></div>`;
+  },
+  how() {
+    const steps = ["Split into mixed teams: half Cat's crew, half Zach's crew.", 'The team in charge picks a category and an amount.', 'Wait for the lights, then ring in. Answer as a question: "What is...?"', 'Right: you win the money and pick next. Wrong: you lose it, and the others can steal.', 'Find a Daily Double and only your team plays. Bet as much as you dare.', 'In the final round, every team bets in secret and writes down one answer.'];
+    return `<div class="play"><h1 class="title">How to play</h1><ol class="steps">${steps.map((x, i) => `<li><span class="num">${i + 1}</span><p>${esc(x)}</p></li>`).join('')}</ol><div class="foot">${btn(started() || paused ? 'resume' : 'start', started() || paused ? 'Back to the game' : 'Start the show', 'class="go" data-main')}${btn('setup', 'Start screen')}</div></div>`;
+  },
+  intro() {
+    const s = setup();
+    return `<div class="play intro ${view.step > s.teams.length ? 'done' : ''}" data-step="${view.step}">${art(false)}<div class="shade"></div>
+      <div class="logo"><p>From Malvern, Ohio</p><h1>Bach-Pardy!</h1></div>
+      <div class="cast"><p>Tonight's contestants</p><div class="pods" style="--n:${s.teams.length}">${s.teams.map((t, i) => `<div class="pod" data-at="${i + 1}"><div class="lights">${'<i></i>'.repeat(9)}</div><div class="face"><span class="num">$0</span><b class="who">${esc(t)}</b></div></div>`).join('')}</div></div>
+      <div class="stars"><p>And the stars of the show</p><h1>Cat & Zach</h1></div><div class="floor bare">${cluster()}</div></div>`;
+  },
+  cats() {
+    const g = game();
+    return `<div class="play cats"><p class="kick">${g.round === 1 ? "Tonight's categories" : 'Double Bach-Pardy!'}</p><div class="view"><div class="reel" style="--i:${view.i}">${catsOf(g.round).map((c, i) => `<div class="mon ${i <= view.i ? 'on' : ''}"><div class="flip"><h2 class="logo">Bach-Pardy!</h2><h2 class="cat">${esc(catName(c))}</h2></div></div>`).join('')}</div></div><div class="floor bare"><div class="dots" aria-hidden="true">${catsOf(g.round).map((_, i) => `<i class="${i <= view.i ? 'on' : ''}"></i>`).join('')}</div>${cluster()}</div></div>`;
+  },
+  board() {
+    const g = game(), order = shuffle([...Array(30).keys()]), cs = catsOf(g.round);
+    return `<div class="play"><div class="board ${view.fill ? 'fill' : ''}">${cs.map(c => `<h2><span>${esc(catName(c))}</span></h2>`).join('')}${VALUES[g.round].map((v, r) => cs.map((c, i) => {
+      const id = c.id + '-' + v, used = g.tiles[id]?.used, d = `style="--d:${order[r * 6 + i]}"`;
+      return used ? view.fix ? btn('reopen', 'Reopen', `data-id="${id}" class="again"`) : `<button type="button" class="used" disabled aria-label="${esc(catName(c))} $${v}, played"></button>` : btn('open', `<span>$${v}</span>`, `data-id="${id}" ${d} aria-label="${esc(catName(c))}, $${v}"`);
+    }).join('')).join('')}</div>${floor()}</div>`;
+  },
+  dd() {
+    const s = setup(), g = game(), i = view.team, max = i == null ? 0 : Math.max(top(g.round), score(i)), mine = i == null ? 0 : score(i), start = view.bet ?? Math.min(max, top(g.round) / 2);
+    return `<div class="play"><div class="dd ${s.teams.length > 4 ? 'many' : ''}">${art(false)}<div class="box"><h1><span>Daily</span> <span>Double!</span></h1>
+      <div class="who-row" role="group" aria-label="Which team found it?">${s.teams.map((t, n) => btn('ddteam', esc(t), `data-i="${n}" aria-pressed="${n === i}"`)).join('')}</div>
+      ${i == null ? '<p>Which team found it?</p>' : `<p>${esc(s.teams[i])} ${mine > 0 ? `has ${cash(mine)} and` : ''} can bet up to ${cash(max)}</p><div class="bet"><input id="ddbet" type="number" inputmode="numeric" min="5" max="${max}" step="100" value="${start}" aria-label="Bet">${mine > top(g.round) ? btn('ddset', 'True Daily Double', `data-bet="${mine}"`) : btn('ddset', 'All in', `data-bet="${max}"`)}</div>`}</div></div>${floor()}</div>`;
+  },
+  clue() {
+    const c = clueOf(view.id), g = game(), t = g.tiles[view.id] || {}, s = setup(), ans = view.stage === 'answer', text = ans ? answerOf(c) : c.q, shot = ans && c.p && pic(c.p);
+    return `<div class="play"><div class="card ${ans ? 'ans' : ''} ${view.stage} ${view.up ? 'up' : ''} ${shot ? 'pic' : ''}"><p class="tag"><b>${esc(catName(c.cat))}</b><span class="num">${cash(t.bet ?? c.value)}</span></p>
+      <div class="txt">${ans ? `<p class="was">${esc(c.q)}</p>` : ''}<p class="big ${size(text)}">${esc(text)}</p></div>${shot ? `<img src="${esc(shot)}" alt="">` : ''}
+      <p class="cue">${note(view)}</p>${!ans && s.timer && !view.solo ? '<div class="time"><i></i></div>' : ''}</div>${floor()}</div>`;
+  },
+  chat() {
+    const s = setup();
+    return `<div class="play"><div class="card chat"><p class="tag"><b>Contestant chat</b></p><div class="txt"><p class="who">${esc(s.teams[view.i])}</p><p class="big m">${esc(CHAT[view.q[view.i % view.q.length]])}</p><p class="was">Pick one person to answer.</p></div></div><div class="floor bare">${btn('chatq', 'Different question')}${cluster()}</div></div>`;
+  },
+  round() {
+    const g = game(), s = setup(), two = g.round === 1 && full(), low = trailing(g);
+    return `<div class="play"><div class="card round"><p class="tag"><b>${two ? 'End of round one' : 'The board is done'}</b></p><div class="txt"><p class="big">${two ? 'Double Bach-Pardy!' : 'The final round'}</p><p class="was">${two ? `Everything is worth twice as much, and two Daily Doubles are hidden. ${esc(s.teams[low])} is behind, so they pick first.` : 'One clue. One secret bet. Everybody plays.'}</p></div></div>${floor()}</div>`;
+  },
+  final() {
+    const c = clueOf('final'), g = game(), s = setup(), v = view;
+    if (v.stage === 'freveal') {
+      const i = (g.final.order?.length ? g.final.order : finalists(g))[v.k] ?? 0, had = plain(i, g), max = had > 0 ? had : top(1), m = g.final.marks[i];
+      return `<div class="play"><div class="card reveal"><p class="tag"><b>Final round</b><span>${v.shown ? esc(answerOf(c)) : btn('fshow', 'Show the right answer')}</span></p><div class="txt"><p class="who">${esc(s.teams[i])}</p>${
+        v.step === 'ask' ? `<p class="was">had ${cash(had)}. What did they write?</p><div class="foot">${btn('fjudge', "They're right", 'class="yes" data-m="1"')}${btn('fjudge', "They're wrong", 'class="no" data-m="-1"')}</div>`
+        : v.step === 'bet' ? `<p class="was">${m > 0 ? 'Right!' : 'Not this time.'} And how much did they bet?</p><div class="bet"><input id="fbet" type="number" inputmode="numeric" min="0" max="${max}" step="100" value="${v.bet ?? ''}" placeholder="0" aria-label="Their bet">${btn('fall', 'All of it', `data-bet="${max}"`)}${btn('fbet', 'Show the score', 'class="go" data-main')}</div>`
+        : `<p class="was">bet ${cash(g.final.bets[i] || 0)} and ${m > 0 ? 'won it' : 'lost it'}</p><p class="big num" data-final="${i}" data-from="${had}">${cash(score(i, g))}</p>${btn('fredo', 'Fix this one', 'class="quiet"')}`}</div></div>${floor()}</div>`;
+    }
+    const outs = s.teams.map((_, i) => i).filter(i => plain(i, g) <= 0), nobody = outs.length === s.teams.length;
+    const body = v.stage === 'fcat' ? `<p class="was">The final category is</p><p class="big">${esc(c.name)}</p><p class="was">Every team: write down your bet, up to everything you have.</p>${outs.length && !nobody ? `<div class="outs">${outs.map(i => g.final.in[i] ? `<span>${esc(s.teams[i])} is in, and can bet up to ${cash(top(1))}</span>` : `<span>${esc(s.teams[i])} is at ${cash(plain(i, g))}, so on TV they'd sit out.</span>${btn('flet', 'Let them play', `data-i="${i}"`)}`).join('')}</div>` : ''}` : `<p class="big ${size(c.q)}">${esc(c.q)}</p>`;
+    return `<div class="play"><div class="card final ${v.stage}"><p class="tag"><b>Final round</b>${v.stage === 'fcat' ? '' : `<span>${esc(c.name)}</span>`}</p><div class="txt">${body}</div><p class="cue">${{ fclue: 'Get your pens ready', frun: 'Write it as a question', fpens: 'Pens down!' }[v.stage] || ''}</p>${v.stage === 'fcat' ? '' : `<div class="time"><i ${v.stage === 'fpens' ? 'style="transform:scaleX(0)"' : ''}></i></div>`}</div>${floor()}</div>`;
+  },
+  scores() {
+    const list = setup().teams.map((t, i) => ({ t, s: score(i) })).sort((a, b) => b.s - a.s), hi = list[0].s, lo = Math.min(0, list.at(-1).s), span = hi - lo || 1, wins = list.filter(x => x.s === hi);
+    return `<div class="play win">${art(false)}<div class="shade"></div><h1 class="title">${wins.length > 1 ? "It's a tie!" : esc(wins[0].t) + ' wins!'}</h1><div class="podium" style="--n:${list.length}">${list.map(x => `<div class="${x.s === hi ? 'first' : ''}" style="--h:${38 + 62 * (x.s - lo) / span}%"><b class="who">${esc(x.t)}</b><span class="num">${cash(x.s)}</span></div>`).join('')}</div>
+      <div class="floor bare">${btn('back', 'Back to the board')}${btn('setup', 'Start screen')}${cluster()}</div><div class="bits" aria-hidden="true">${Array.from({ length: 70 }, (_, i) => `<i style="--x:${(i * 37) % 101};--k:${['var(--num)', 'var(--pop)', 'var(--ink)', 'var(--hot)'][i % 4]};--d:${3.6 + i % 6 * .55}s;--w:-${(i * 7) % 9}s;--t:${(i * 53) % 360}deg"></i>`).join('')}</div></div>`;
+  },
+  edit() {
+    const tab = view.tab || CATS[0].id, c = CATS.find(x => x.id === tab), rows = c ? VALUES[c.round].map(v => c.id + '-' + v) : ['final'];
+    const tabs = r => catsOf(r).map(x => btn('tab', esc(catName(x)), `data-id="${x.id}" aria-pressed="${x.id === tab}"`)).join('');
+    return `<div class="edit"><div class="lead"><h1>Clues and answers</h1>${btn('setup', 'Done', 'class="go"')}</div><p class="note">Everything saves as you type. Leave an answer blank and that clue is answered out loud instead.</p>
+      <details class="move" ${view.text ? 'open' : ''}><summary>Move clues between copies of the game</summary><div><p>Copies every clue, answer and category name you've changed, and the team names. Photos don't move, so add those again.</p>${btn('copyall', 'Copy my clues')}<label>Paste clues from another copy<textarea id="move" rows="2" placeholder="BACHPARDY ...">${esc(view.text || '')}</textarea></label></div></details>
+      <div class="tabs"><span>Round one</span>${tabs(1)}<span>Round two</span>${tabs(2)}<span>Final</span>${btn('tab', 'Final round', `data-id="final" aria-pressed="${tab === 'final'}"`)}</div>
+      <section>${c ? `<label>Category name<input id="name-${c.id}" data-name="${c.id}" value="${esc(catName(c))}" maxlength="28"></label>` : `<label>Final category<input id="f-name" data-clue="final" data-f="name" value="${esc(clueOf('final').name)}" maxlength="50"></label>`}
+      ${rows.map(id => { const q = clueOf(id); return `<div class="q"><span class="num">${id === 'final' ? 'Final' : '$' + q.value}</span><label>Clue<textarea id="q-${id}" data-clue="${id}" data-f="q">${esc(q.q)}</textarea></label><label>Answer<textarea id="a-${id}" data-clue="${id}" data-f="a" placeholder="${esc(q.hint || q.live || 'What is ...?')}" >${esc(q.a)}</textarea></label>
+        <div class="pic">${id === 'final' ? '' : `${q.p ? `<img src="${esc(pic(q.p))}" alt="Photo for this answer">` : ''}${assets ? `<label class="file">${q.p ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" id="p-${id}" data-photo="${id}"></label>` : ''}${q.p ? btn('nopic', 'Remove photo', `data-id="${id}"`) : ''}`}${read('c-' + id) ? btn('reset', 'Undo my changes', `data-id="${id}"`) : ''}</div></div>`; }).join('')}</section></div>`;
+  },
+  host() { return hostCard(); }
+};
+
+/* ---------- The host's own card: answers in private, and the whole show from a phone ---------- */
+const spot = v => v?.n === 'intro' ? 'intro' : [v?.n, v?.id, v?.stage, v?.i, v?.k, v?.step].map(x => x ?? '').join('|');   // where the show is
+const outbox = []; const draft = {}; let sent = null;
+const send = (act, d = {}) => {
+  const id = sent = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  outbox.push({ id, to: remote?.by || '', at: spot(remote), act, d }); if (outbox.length > 8) outbox.shift();
+  put('cmd', { q: outbox, t: Date.now() });
+  app.classList.add('sending'); setTimeout(() => { if (view.n === 'host' && sent === id && remote?.ack !== id) { app.classList.remove('sending'); say("The TV didn't answer. Is the game still open on the laptop?"); } }, 5000);
+};
+const hostCard = () => {
+  const L = remote, s = setup(), g = game(), go2 = (act, label, extra = '') => `<button type="button" data-send="${act}" ${extra}>${label}</button>`, wrap = (body, main = L?.p) => `<div class="host"><header><b>Host card</b>${btn('setup', 'Leave')}</header>${body}${main ? go2('next', main[1], 'class="go"') : ''}</div>`;
+  if (window.Buzz && !HOST_KEY) return wrap(`<div class="wait"><h2 class="call">Your phone is the host card</h2>${view.show ? `${Buzz.qr(Buzz.hostUrl)}<p>Scan this with your own phone, then press <b>Start the show</b> here.</p>` : `<p>Your phone shows every answer in private and runs the whole show.</p><p>Anyone who scans this code can see the answers, so do it before the TV is connected.</p>${btn('hostcode', 'Show my private code', 'class="go"')}`}</div>`, null);
+  if (!db) return wrap(window.Buzz ? '<p class="wait">Connecting to the laptop...</p>' : '<p class="wait">Connecting... This card needs the internet, and you need to be signed in to the same Claude account as the laptop.</p>', null);
+  if ((!L || !SHOW.includes(L.n)) && innerWidth > 700) return wrap('<div class="wait"><h2 class="call">Your phone is the host card</h2><ol><li>On your phone, open this same page, signed in to the same Claude account as here.</li><li>Tap <b>Use this phone as the host card</b>.</li><li>Come back here and press <b>Start the show</b>.</li></ol><p>Your phone shows every answer in private and runs the whole show, so you can stand up front and never touch the laptop.</p></div>', null);
+  if (!L || !SHOW.includes(L.n)) return wrap('<p class="wait">Press <b>Start the show</b> on the laptop. This card wakes up by itself, and only you see the answers.</p>', null);
+  const team = i => esc(s.teams[i]), line = s.teams.map((t, i) => `<span class="${g.ctl === i ? 'pick' : ''}">${esc(t)} <b>${cash(score(i, g))}</b></span>`).join('');
+  const strip = `<div class="strip">${line}</div>`;
+  if (L.n === 'board') return wrap(`${strip}<p class="note">${g.ctl == null ? 'Tap the tile they pick.' : `${team(g.ctl)} picks. Tap their tile.`}</p><div class="mini">${catsOf(g.round).map(c => `<h2>${esc(catName(c))}</h2>`).join('')}${VALUES[g.round].map(v => catsOf(g.round).map(c => { const id = c.id + '-' + v; return g.tiles[id]?.used ? '<i></i>' : go2('open', '$' + v, `data-id="${id}" class="${g.dd.includes(id) ? 'dbl' : ''}" aria-label="${esc(catName(c))} $${v}"`); }).join('')).join('')}</div>${g.dd.some(id => base(id)?.cat.round === g.round && !g.tiles[id]?.used) ? '<p class="note">Only you can see it: the outlined tile is a Daily Double.</p>' : ''}`);
+  if (L.n === 'dd') { const i = L.team, max = i == null ? 0 : Math.max(top(g.round), score(i, g)); return wrap(`${strip}<h2 class="call">Daily Double!</h2><div class="who-row">${s.teams.map((t, n) => go2('ddteam', esc(t), `data-i="${n}" aria-pressed="${n === i}"`)).join('')}</div>${i == null ? '' : `<label>${team(i)} can bet up to ${cash(max)}<input id="h-bet" type="number" inputmode="numeric" min="5" max="${max}" value="${esc(draft['h-bet'] ?? '')}" placeholder="${max / 2}"></label>${go2('ddgo', 'Show the clue', 'class="go" data-from="h-bet"')}`}`, null); }
+  if (L.n === 'clue') {
+    const c = clueOf(L.id), t = g.tiles[L.id] || {}, worth = cash(t.bet ?? c.value);
+    const judge = L.stage === 'ring' ? `<h2 class="call">${L.who ? `${esc(L.who)}, ${team(L.ring)}` : `${team(L.ring)} is answering`}</h2><div class="judge">${go2('right', `Right<small>+${worth}</small>`, 'class="yes"')}${go2('wrong', `Wrong<small>−${worth}</small>`, 'class="no"')}</div>` : ['read', 'open'].includes(L.stage) && !L.solo ? `<p class="note">${L.stage === 'read' ? 'Read it out loud, then open the buzzers.' : L.up ? 'Time is up.' : 'Buzzers are open. Who rang in first?'}</p><div class="who-row">${s.teams.map((n, i) => t.marks?.[i] ? '' : go2('ring', esc(n), `data-i="${i}"`)).join('')}</div>` : '';
+    return wrap(`${strip}<p class="tag"><b>${esc(catName(c.cat))}</b> ${worth}</p><p class="ask">${esc(c.q)}</p><div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : `Not filled in. ${esc(c.live || 'Let the room decide.')}`}</div>${judge}${L.stage !== 'answer' ? go2('undo', 'Wrong tile? Put it back', 'class="quiet"') : ''}`);
+  }
+  if (L.n === 'final') {
+    const c = clueOf('final'), key = `<div class="key"><small>The answer, for your eyes only</small>${c.a?.trim() ? esc(c.a) : esc(c.live)}</div>`;
+    if (L.stage === 'freveal') { const i = g.final.order[L.k], had = plain(i, g), max = had > 0 ? had : top(1); return wrap(`${strip}${key}<h2 class="call">${team(i)}</h2>${L.step === 'ask' ? `<p class="note">Read out what they wrote.</p><div class="judge">${go2('fjudge', 'Right', 'class="yes" data-m="1"')}${go2('fjudge', 'Wrong', 'class="no" data-m="-1"')}</div>` : L.step === 'bet' ? `<label>Their bet, up to ${cash(max)}<input id="h-fbet" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(draft['h-fbet'] ?? '')}" placeholder="0"></label>${go2('fbet', 'Show the score', 'class="go" data-from="h-fbet"')}` : ''}`, L.step === 'done' ? L.p : null); }
+    return wrap(`${strip}<p class="tag"><b>Final round</b> ${esc(c.name)}</p><p class="ask">${L.stage === 'fcat' ? 'Every team writes down a bet. Then show the clue.' : esc(c.q)}</p>${L.stage === 'fcat' ? '' : key}${L.stage === 'frun' ? '<p class="note">The music is playing. 30 seconds.</p>' : ''}`);
+  }
+  if (L.n === 'chat') return wrap(`${strip}<p class="tag"><b>Contestant chat</b></p><p class="ask">${team(L.i)}: ${esc(CHAT[L.q?.[L.i % L.q.length] ?? 0])}</p>${go2('chatq', 'Different question')}`);
+  return wrap(`${strip}<h2 class="call">${{ intro: 'Rolling the intro', cats: esc(catName(catsOf(g.round)[L.i || 0])), round: g.round === 1 && full() ? 'Round one is over' : 'Time for the final', scores: "That's the show!" }[L.n]}</h2>`);
+};
+
+/* ---------- Drawing ---------- */
+let ack = null;                                            // the last tap from the phone that this screen has dealt with
+const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
+const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
+const count = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } const f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
+const after = () => { count(); tune(); publish(); window.Buzz?.show(phoneState()); };
+function render() {
+  document.body.dataset.t = theme().id; document.body.dataset.v = view.n;
+  app.innerHTML = V[view.n]();
+  Scene.set(['host', 'edit'].includes(view.n) ? '' : theme().id, $('[data-ball]'));
+  if (clock.done) clock.paint(true);
+  (app.querySelector('[data-focus]') || app.querySelector('[data-main]'))?.focus({ preventScroll: true });
+  after();
+}
+// Small changes redraw only the podiums and the cue, so the clue, the clock and any animation keep going
+const patch = () => {
+  const f = $('.floor'), card = $('.card'); if (!f || view.n !== 'clue' || view.stage === 'answer') return render();
+  f.outerHTML = floor(); card.className = `card ${view.stage} ${view.up ? 'up' : ''}`; const cue = $('.cue'); if (cue) cue.innerHTML = note(view);
+  $('[data-main]')?.focus({ preventScroll: true }); after();
+};
+const go = (n, more = {}) => { app.classList.remove('still', 'sending'); $('#say').textContent = ''; hush(); clock.stop(); Voice.stop(); if (SHOW.includes(n)) paused = null; else if (SHOW.includes(view.n)) paused = view; view = { n, ...more }; if (SHOW.includes(n)) presenting = true; render(); if (!SHOW.includes(n)) scrollTo(0, 0); };
+const keep = () => {
+  const y = scrollY, f = document.activeElement, d = f?.dataset || {}, same = d.act ? `[data-act="${d.act}"]` + ['v', 'id', 'i', 'm'].filter(k => d[k] != null).map(k => `[data-${k}="${CSS.escape(d[k])}"]`).join('') : '';
+  app.classList.add('still'); render(); if (same && document.activeElement === document.body) $(same)?.focus({ preventScroll: true }); scrollTo(0, y);
+};   // same screen, so its entrance does not play again
+// Pick a screen up again: a running clock is not restarted, so the host decides when to move on
+const restore = v => {
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false } : v.stage === 'frun' ? { stage: 'fpens' } : {}) });
+};
+const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered here */ } };
+const zoom = from => { const c = $('.card'); if (!c || !from || calm() || !c.animate) return; const r = c.getBoundingClientRect(); c.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - r.x}px,${from.y - r.y}px) scale(${from.w / r.width},${from.h / r.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.8,.25,1)' }); };
+
+/* ---------- Playing a clue, the way the show does ---------- */
+const readTime = t => Math.min(9500, 1500 + t.split(/\s+/).length * 330);          // about as long as it takes to read it out
+const openTile = id => {
+  const g = game(); if (view.n !== 'board' || !base(id) || g.tiles[id]?.used) return;
+  const r = $(`[data-id="${id}"]`)?.getBoundingClientRect(), from = r && { x: r.x, y: r.y, w: r.width, h: r.height };
+  past.push({ id, ctl: g.ctl });
+  if (g.dd.includes(id)) { Sound.fx('double'); return go('dd', { id, team: g.ctl ?? null }); }
+  Sound.fx('pick'); showClue(id, from);
+};
+const showClue = (id, from) => {
+  const g = game(), t = g.tiles[id] = { ...g.tiles[id], used: true }, solo = t.bet != null; save('game', g);
+  go('clue', { id, stage: 'read', solo, team: solo ? t.team : undefined }); zoom(from);
+  const q = clueOf(id).q, ready = () => { if (view.n === 'clue' && view.id === id && view.stage === 'read') buzzers(); };
+  setup().read ? Voice.say(q).then(ready) : soon(ready, readTime(q));
+};
+const buzzers = () => {
+  hush(); Voice.stop();
+  if (view.solo) { view.stage = 'ring'; view.ring = view.team; return patch(); }
+  view.stage = 'open'; view.opened = performance.now(); patch(); const s = setup().timer; if (s) clock.start(s, timeUp);
+};
+const timeUp = () => { view.up = true; Sound.fx('time'); patch(); };
+// Phones: collect presses for a moment, so the earliest press wins even if its signal took longer to arrive
+let pool = [], picking = 0;
+const onPress = (g, at) => {
+  if (view.n !== 'clue' || view.solo || g.team < 0 || g.team >= setup().teams.length) return;
+  if (view.stage === 'read' || (view.stage === 'open' && at < (view.opened || 0))) { g.lock = at + 250; return 'early'; }        // too early costs a quarter of a second, like on the show
+  if (view.stage !== 'open' || (view.up && !view.held) || game().tiles[view.id]?.marks?.[g.team]) return;
+  if (at < g.lock) return 'early';
+  pool.push({ g, at }); if (picking) return;
+  const id = view.id; picking = setTimeout(() => { picking = 0; const all = pool.sort((a, b) => a.at - b.at); pool = []; if (view.id === id && view.stage === 'open') ringIn(all[0].g.team, all[0].g); }, Buzz.slack());
+};
+const phoneState = () => {
+  const v = view, s = setup(), g = game(), clue = v.n === 'clue', t = clue ? g.tiles[v.id] || {} : {}, m = t.marks || {}, c = clue ? base(v.id) : null, won = Object.keys(m).find(k => m[k] > 0);
+  return { v: clue ? v.stage : v.n, theme: s.theme, teams: s.teams, sc: s.teams.map((_, i) => score(i, g)), pick: g.ctl, out: Object.keys(m).filter(k => m[k] < 0).map(Number), won: won == null ? null : +won, ring: v.ring ?? null, who: v.who || '', by: v.by || '',
+    solo: clue ? v.solo ? v.team : null : v.n === 'dd' ? v.team ?? null : null, live: clue && v.stage === 'open' && (!v.up || !!v.held), cat: c ? catName(c.cat) : '', val: c ? t.bet ?? c.value : 0, k: clue ? v.id + ':' + Object.keys(m).length : '' };
+};
+const ringIn = (i, g) => {
+  if (view.n !== 'clue' || !['read', 'open'].includes(view.stage) || view.solo || i >= setup().teams.length || game().tiles[view.id]?.marks?.[i]) return;
+  hush(); Voice.stop(); clock.hold(); Sound.duck(true);
+  view.stage = 'ring'; view.ring = i; view.who = g?.name || ''; view.by = g?.id || ''; view.over = false; Sound.fx('ring'); patch();
+  const s = setup().answer; if (s) soon(() => { view.over = true; Sound.fx('time'); patch(); }, s * 1000);
+};
+const judge = ok => {
+  if (view.n !== 'clue' || view.stage !== 'ring') return;
+  hush(); const g = game(), t = g.tiles[view.id], i = view.ring; (t.marks ??= {})[i] = ok ? 1 : -1; if (ok) g.ctl = i; save('game', g);
+  if (ok) { reveal(); Sound.fx('right'); if (view.solo) soon(() => Sound.fx('clap', .8), 300); return; }
+  Sound.fx('wrong'); view.ring = null; view.who = view.by = ''; view.over = false;
+  if (view.solo || setup().teams.every((_, n) => t.marks[n])) { view.up = true; view.stage = 'open'; clock.stop(); patch(); return soon(reveal, 1300); }
+  view.stage = 'open'; view.opened = performance.now(); Sound.duck(false); patch();
+  if (setup().timer && !view.up) clock.done ? clock.run(5000) : clock.start(setup().timer, timeUp);
+};
+const reveal = () => { hush(); clock.stop(); Voice.stop(); view.stage = 'answer'; view.ring = null; render(); };
+const back = () => {
+  const g = game(), mine = inRound(g.round), done = mine.filter(c => g.tiles[c.id]?.used).length;
+  if (done === mine.length) return go('round');
+  if (setup().chat && !g.chat && g.round === 1 && done >= 15) { g.chat = 1; save('game', g); return go('chat', { i: 0, q: shuffle([...CHAT.keys()]) }); }
+  go('board');
+};
+const showCats = () => { go('cats', { i: 0 }); Sound.fx('cat'); };
+const intro = () => {
+  go('intro', { step: 0 }); const s = setup(), n = s.teams.length, words = ["From Malvern, Ohio, this is Batch, Pardy!", ...s.teams.map((t, i) => (i ? '' : "Let's meet tonight's contestants. ") + t + '.'), 'And the stars of the show: Cat, and Zach!'];
+  const beat = k => {
+    if (view.n !== 'intro') return; view.step = k; $('.intro').dataset.step = k; $('.intro').classList.toggle('done', k > n); for (const p of $$('.intro [data-at]')) p.classList.toggle('on', +p.dataset.at <= k); if (k > n) $('.ctl [data-main]').textContent = primary()[1]; publish();
+    Promise.all([s.voice ? Voice.say(words[k]) : 0, new Promise(ok => soon(ok, k ? 1700 : 4300))]).then(() => { if (view.n === 'intro' && view.step === k && k <= n) beat(k + 1); });
+  };
+  beat(0);
+};
+// The final round
+const finalists = g => { const t = setup().teams.map((_, i) => i), able = t.filter(i => plain(i, g) > 0 || g.final.in[i]); return (able.length ? able : t).sort((a, b) => plain(a, g) - plain(b, g)); };
+const runFinal = () => { view.stage = 'frun'; render(); clock.start(30, () => { view.stage = 'fpens'; if (!setup().music) Sound.fx('time'); render(); }); };
+
+const hearOff = () => { view.hear = ''; if (!typing()) return keep(); tune(); const b = $('.hear'); if (b) { b.setAttribute('aria-pressed', 'false'); b.innerHTML = svg('play') + 'Hear the music'; } for (const x of $$('[data-act=listen]')) { x.setAttribute('aria-pressed', 'false'); $('svg', x).outerHTML = svg('play'); } };
+// Play a moment of the chosen music on the start screen; picking the same one again stops it
+const listen = (kind, ms) => { hush(); view.hear = kind; if (kind && !setup().music) tweak({ music: true }); if (kind) soon(hearOff, ms); keep(); };
+const useSound = () => { const s = setup(); Sound.set({ theme: s.theme, pack: s.pack, kit: s.kit, fx: s.sound }); };
+
+const A = {
+  // Start screen
+  theme: d => { const s = setup(); tweak({ theme: d.id }); useSound(); if (s.music && ['theme', 'own'].includes(s.pack)) listen('open', 9000); else keep(); },
+  hear: () => listen(view.hear ? '' : 'open', 24000),
+  pack: d => { tweak({ pack: d.v }); useSound(); listen('open', 9000); },
+  listen: d => listen(view.hear === d.v ? '' : d.v, 70000),
+  kit: d => {                                              // picking a set plays a little of it
+    tweak(d.v === 'off' ? { sound: false } : { sound: true, kit: d.v }); useSound(); listen('');
+    if (d.v !== 'off') (d.v === 'quiet' ? ['time', 'double'] : ['ring', 'right', 'wrong']).forEach((n, i) => soon(() => Sound.fx(n), 60 + i * 1250));
+  },
+  noise: d => { if (view.hear) listen(''); hush(); Sound.fx(d.v); },
+  disown: async d => { await Sound.dropOwn(d.v); listen(''); say("Removed. The theme's tune plays there again."); },
+  sounds: () => { go('setup', { sounds: true }); $('#sounds')?.scrollIntoView({ block: 'nearest' }); },
+  len: d => { paused = null; tweak({ len: d.v }); const g = game(); if (started(g)) { hide(g); save('game', g); } keep(); },
+  timer: d => { tweak({ timer: +d.v }); keep(); }, secs: d => { tweak({ answer: +d.v }); keep(); },
+  tunes: d => { tweak(d.v === 'off' ? { music: false } : { music: true, bed: d.v }); listen(d.v === 'off' ? '' : d.v === 'final' ? 'think' : 'bed', 6000); },
+  speak: d => { tweak({ voice: d.v !== 'off', read: d.v === 'all' }); keep(); if (d.v !== 'off') Voice.say(d.v === 'all' ? "I'll read the clues, too." : 'This is Batch, Pardy!'); },
+  chatty: d => { tweak({ chat: d.v === 'true' }); keep(); },
+  add: () => { const s = setup(); s.teams = [...s.teams, 'Team ' + (s.teams.length + 1)]; tweak({ teams: s.teams }); keep(); $('#team-' + (s.teams.length - 1))?.select(); },
+  drop: d => {
+    const s = setup(), g = game(), i = +d.i, shift = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k !== i).map(([k, v]) => [+k > i ? k - 1 : +k, v]));
+    g.adj.splice(i, 1); g.final = { ...g.final, bets: shift(g.final.bets), marks: shift(g.final.marks), in: shift(g.final.in), order: undefined };
+    for (const t of Object.values(g.tiles)) { t.marks = shift(t.marks); if (t.team > i) t.team--; else if (t.team === i) delete t.team; }
+    if (g.ctl === i) g.ctl = null; else if (g.ctl > i) g.ctl--;
+    window.Buzz?.dropTeam(i); tweak({ teams: s.teams.filter((_, n) => n !== i) }); save('game', g); lastScores = []; past.length = 0; paused = null; keep();
+  },
+  start: () => {
+    if (started() && !view.sure && view.n === 'setup') { view.sure = true; return keep(); }
+    const g = { round: 1, tiles: {}, adj: [], final: { bets: {}, marks: {}, in: {} }, ctl: Math.floor(Math.random() * setup().teams.length) }; hide(g); save('game', g); past.length = 0; paused = null; lastScores = []; useSound(); awake(); intro();
+  },
+  resume: () => { const g = game(); if (!g.dd.length) { hide(g); save('game', g); } useSound(); awake(); lastScores = []; paused ? restore(paused) : go('board'); },
+  join: () => go('join'), newcode: () => { if (!view.sure) { view.sure = true; return say('This disconnects every phone. Tap again for a new code.'); } view.sure = false; Buzz.newCode(); keep(); },
+  setup: () => go('setup'), how: () => go('how'), edit: () => go('edit'), host: () => go('host'), back: () => go('board'),
+  // Moving the show along
+  next: () => {
+    const v = view, g = game();
+    if (v.n === 'intro') return showCats();
+    if (v.n === 'cats') { if (v.i < 5) { v.i++; $('.reel').style.setProperty('--i', v.i); $$('.mon')[v.i].classList.add('on'); $$('.dots i')[v.i]?.classList.add('on'); $('.ctl [data-main]').textContent = primary()[1]; Sound.fx('cat', .8); return publish(); } go('board', { fill: true }); Sound.fx('fill', .8); return; }
+    if (v.n === 'board') return go('round');
+    if (v.n === 'dd') return A.ddgo({});
+    if (v.n === 'clue') return v.stage === 'read' ? buzzers() : v.stage === 'open' ? reveal() : v.stage === 'answer' ? back() : undefined;
+    if (v.n === 'chat') { if (v.i < setup().teams.length - 1) { v.i++; return render(); } return go('board'); }
+    if (v.n === 'round') return g.round === 1 && full() ? A.round2() : A.final();
+    if (v.n === 'final') {
+      if (v.stage === 'fcat') { Sound.fx('cat'); return go('final', { stage: 'fclue' }); }
+      if (v.stage === 'fclue') return runFinal();
+      if (v.stage === 'fpens') { g.final.order = finalists(g); g.final.marks = {}; g.final.bets = {}; save('game', g); return go('final', { stage: 'freveal', k: 0, step: 'ask' }); }
+      if (v.stage === 'freveal' && v.step === 'done') { if (v.k < g.final.order.length - 1) return go('final', { stage: 'freveal', k: v.k + 1, step: 'ask', shown: v.shown }); go('scores'); Sound.fx('cheer'); }
+    }
+  },
+  round2: () => { const g = game(); g.round = 2; g.ctl = trailing(g); if (!g.dd.some(id => base(id)?.cat.round === 2)) hide(g); save('game', g); past.length = 0; showCats(); },
+  final: () => { const g = game(); if (Object.keys(g.final.marks).length) { g.final.marks = {}; g.final.bets = {}; save('game', g); lastScores = []; } go('final', { stage: 'fcat' }); Sound.fx('cat'); },
+  // Board
+  open: d => openTile(d.id),
+  reopen: d => go('clue', { id: d.id, stage: 'answer', again: true, solo: game().tiles[d.id].bet != null, team: game().tiles[d.id].team }),
+  control: d => { const g = game(); g.ctl = +d.i; save('game', g); keep(); },
+  fix: () => { view.fix = !view.fix; view.menu = false; keep(); },
+  adj: d => { const g = game(); for (let n = 0; n <= +d.i; n++) g.adj[n] ??= 0; g.adj[d.i] += +d.m; save('game', g); keep(); },
+  undo: () => {                                            // takes back one clue: this one, or the last one from the board
+    const id = view.id || past.at(-1)?.id; if (!id) return;
+    const g = game(), k = past.findIndex(p => p.id === id), was = past[k];
+    delete g.tiles[id]; if (was && !view.again) g.ctl = was.ctl; if (k >= 0) past.splice(k, 1);
+    save('game', g); go('board'); say('Done. That tile is back on the board.');
+  },
+  hostcode: () => { view.show = true; keep(); },
+  chat: () => go('chat', { i: 0, q: shuffle([...CHAT.keys()]) }),
+  chatq: () => { view.q = [...view.q.slice(1), view.q[0]]; render(); },
+  // Daily Double
+  ddteam: d => { view.team = +d.i; view.bet = undefined; keep(); $('#ddbet')?.select(); },
+  ddset: d => { $('#ddbet').value = d.bet; $('.ctl [data-main]')?.focus(); },
+  ddgo: d => { if (view.n !== 'dd' || view.team == null) return; const g = game(), max = Math.max(top(g.round), score(view.team, g)), n = Math.round(+(d.bet || $('#ddbet')?.value) || 0); g.tiles[view.id] = { used: true, team: view.team, bet: Math.min(max, Math.max(5, n)), marks: {} }; g.ctl = view.team; save('game', g); showClue(view.id); },
+  // Clue
+  ring: d => ringIn(+d.i), right: () => judge(true), wrong: () => judge(false),
+  mark: d => { const g = game(), t = g.tiles[view.id], m = +d.m, on = (t.marks ??= {})[d.i] !== m; if (on) t.marks[d.i] = m; else delete t.marks[d.i]; if (on && m > 0) g.ctl = +d.i; save('game', g); if (on) Sound.fx(m > 0 ? 'right' : 'wrong'); const f = $('.floor'); f.outerHTML = floor(); after(); },
+  // Final round
+  flet: d => { const g = game(); g.final.in[d.i] = true; save('game', g); keep(); },
+  fshow: () => { view.shown = true; keep(); },
+  fjudge: d => { if (view.stage !== 'freveal') return; const g = game(), i = g.final.order[view.k]; g.final.marks[i] = +d.m; save('game', g); view.step = 'bet'; draft['h-fbet'] = ''; Sound.fx(+d.m > 0 ? 'right' : 'wrong', .8); render(); $('#fbet')?.focus(); },
+  fall: d => { $('#fbet').value = d.bet; },
+  fbet: d => { if (view.step !== 'bet') return; const g = game(), i = g.final.order[view.k], had = plain(i, g), max = had > 0 ? had : top(1); g.final.bets[i] = Math.min(max, Math.max(0, Math.round(+(d.bet ?? $('#fbet')?.value) || 0))); save('game', g); view.step = 'done'; lastScores[i] = had; render(); if (g.final.marks[i] > 0) Sound.fx('clap'); },
+  fredo: () => { const g = game(), i = g.final.order[view.k]; delete g.final.marks[i]; delete g.final.bets[i]; save('game', g); view.step = 'ask'; lastScores = []; render(); },
+  // Everywhere
+  menu: () => { view.menu = !view.menu; $('.ctl').outerHTML = cluster(); if (view.menu) $('.menu button')?.focus(); },
+  music: () => {
+    const on = !setup().music; tweak({ music: on }); if (!on) Sound.stop();
+    for (const b of $$('[data-act=music]')) b.outerHTML = musicBtn();
+    tune(); if (on && !Sound.now) { Sound.play('bed', { level: .8 }); say('Music is on. It plays while teams think.'); soon(() => tune(), 5000); }   // a taste, so it is clear that it works
+  },
+  full: () => { const e = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : Promise.reject(new Error('no'))).catch(() => say("Full screen isn't available here. Try Control-Command-F.")); },
+  // Editor
+  copyall: async () => {
+    const out = {}; for (const c of [...all, { id: 'final' }]) { const v = read('c-' + c.id); if (v) { const { p, ...rest } = v; out['c-' + c.id] = rest; } } for (const c of CATS) { const v = read('n-' + c.id); if (v) out['n-' + c.id] = v; }
+    const text = 'BACHPARDY ' + JSON.stringify({ v: 1, docs: out, teams: setup().teams });
+    try { await navigator.clipboard.writeText(text); say('Copied. Open the other copy, come to this page there, and paste.'); } catch { view.text = text; keep(); $('#move')?.select(); say('Copy the selected text.'); }
+  },
+  tab: d => go('edit', { tab: d.id }),
+  nopic: d => { save('c-' + d.id, { ...(read('c-' + d.id) || {}), p: '' }); keep(); },
+  reset: d => { const b = base(d.id); save('c-' + d.id, { q: b.q, a: b.a, p: '', ...(d.id === 'final' ? { name: b.name } : {}) }); keep(); say('Back to the original clue'); }
+};
+const REMOTE = ['next', 'open', 'ring', 'right', 'wrong', 'undo', 'ddteam', 'ddgo', 'fjudge', 'fbet', 'chatq'];
+
+const moveIn = text => {
+  const at = text.indexOf('{'); if (!/^\s*BACHPARDY/.test(text) || at < 0) return; let m; try { m = JSON.parse(text.slice(at)); } catch { return; }
+  const str = x => typeof x === 'string' ? x.slice(0, 600) : undefined; let n = 0;
+  for (const [k, v] of Object.entries(m.docs || {})) {
+    const id = k.slice(2); if (!v || typeof v !== 'object') continue;
+    if (k.startsWith('c-') && base(id)) { const o = { ...(read(k) || {}) }; for (const f of ['q', 'a', 'name']) if (str(v[f]) !== undefined) o[f] = str(v[f]); save(k, o); n++; } else if (k.startsWith('n-') && CATS.some(c => c.id === id) && str(v.name)) { save(k, { name: str(v.name).slice(0, 28) }); n++; }
+  }
+  if (Array.isArray(m.teams) && !started() && m.teams.length >= 2 && m.teams.length <= 6 && m.teams.every(str)) tweak({ teams: m.teams.map(t => t.slice(0, 24)) });
+  keep(); say(n ? `Done. ${n} ${n === 1 ? 'change' : 'changes'} brought in.` : 'Nothing to bring in: that copy has no changes yet.');
+};
+app.addEventListener('click', e => {
+  const s = e.target.closest('[data-send]'), b = e.target.closest('[data-act]');
+  if (s && !s.disabled) { const d = { ...s.dataset }; if (d.from) { d.bet = $('#' + d.from).value; delete draft[d.from]; } delete d.send; delete d.from; return send(s.dataset.send, d); }
+  if (view.menu && !e.target.closest('.ctl')) { view.menu = false; const c = $('.ctl'); if (c) c.outerHTML = cluster(); }
+  if (b && !b.disabled) A[b.dataset.act](b.dataset);
+});
+app.addEventListener('toggle', e => { const d = e.target; if (!d.matches?.('.setup details')) return; const was = view[d.id]; view[d.id] = d.open; if (d.open && !was) d.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, true);
+app.addEventListener('input', e => {
+  const d = e.target.dataset, v = e.target.value;
+  if (d.team != null) { const s = setup(); tweak({ teams: s.teams.map((t, i) => i === +d.team ? v : t) }); }
+  if (d.name) save('n-' + d.name, { name: v });
+  if (e.target.id === 'move' && !view.text) return moveIn(v);
+  if (d.clue) save('c-' + d.clue, { ...(read('c-' + d.clue) || {}), [d.f]: v });
+  if (e.target.id === 'ddbet' || e.target.id === 'fbet') view.bet = v;
+  if (e.target.id.startsWith('h-')) draft[e.target.id] = v;
+});
+app.addEventListener('change', async e => {
+  const d = e.target.dataset;
+  if (d.team != null && !e.target.value.trim()) { e.target.value = 'Team ' + (+d.team + 1); e.target.dispatchEvent(new Event('input', { bubbles: true })); }
+  const f = (d.photo || d.own) && e.target.files[0]; if (!f) return;
+  if (d.own) {
+    try { const kept = await Sound.keepOwn(d.own, f); useSound(); say(kept ? 'Got it. Playing your file.' : "Playing your file. This browser can't keep it, so choose it again next time."); listen(d.own, 9000); } catch { keep(); say("That file doesn't play here. Try an MP3."); }
+    return;
+  }
+  say('Adding the photo...');
+  try {
+    const im = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = document.createElement('canvas');
+    cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    const up = await assets.upload(await new Promise(r => cv.toBlob(r, 'image/jpeg', .87)));
+    save('c-' + d.photo, { ...(read('c-' + d.photo) || {}), p: up.id }); if (view.n === 'edit') keep(); say('Photo added');
+  } catch (err) { console.warn(err); say("That photo didn't work. Try a JPG or PNG."); }
+});
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const field = /INPUT|TEXTAREA/.test(e.target.tagName), k = e.key.toLowerCase();
+  if (field) { if (e.key === 'Enter' && e.target.id === 'ddbet') A.next(); if (e.key === 'Enter' && e.target.id === 'fbet') A.fbet({}); return; }
+  if (view.n === 'host' || e.repeat) return;
+  if (k === 'escape') { if (view.menu) return A.menu(); if (['how', 'edit'].includes(view.n)) return go('setup'); return; }
+  if (k === 'm') return A.music(); if (k === 'f' && SHOW.includes(view.n)) return A.full();
+  if (!SHOW.includes(view.n)) return;
+  // Number keys are the players' buzzers, so ringing in before the lights is locked out, like on TV. The host's click always counts.
+  if (/^[1-6]$/.test(k) && view.n === 'clue') { const i = k - 1; if (view.stage === 'read' && !view.solo) { const p = $$('.pod')[i]; if (p) { p.classList.remove('early'); void p.offsetWidth; p.classList.add('early'); } return; } return ringIn(i); }
+  if (view.stage === 'ring' && view.n === 'clue') { if (k === 'y' || k === 'arrowright') return judge(true); if (k === 'n' || k === 'arrowleft') return judge(false); }
+  if (k === ' ' || k === 'enter') { const b = e.target.closest?.('button'); if (b && !b.matches('[data-main]')) return; e.preventDefault(); if (primary()) A.next(); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && presenting && SHOW.includes(view.n)) awake(); });
+
+/* ---------- Start ---------- */
+Sound.onblock(b => { $('#blocked').hidden = !b; });
+Sound.onend = () => { if (view.n === 'setup' && view.hear) hearOff(); };
+Sound.onfail = () => { if (view.hear) hearOff(); say("The music didn't load. Check the Wi-Fi, then try again."); };
+if (innerWidth > 700) useSound(); else Sound.set({ fx: setup().sound, kit: setup().kit, pack: setup().pack, theme: setup().theme, quietly: true });   // a phone is usually the host card, so it downloads no music
+Sound.findOwn().then(n => { if (n && view.n === 'setup' && !typing()) keep(); }).catch(() => {});
+addEventListener('load', () => setTimeout(() => { for (const t of THEMES) if (t.big && t.id !== 'disco') new Image().src = t.big; }, 1200));
+const boot = d => {
+  if (d?.view && V[d.view.n]) restore(d.view); else render();
+  if (d?.paused && !SHOW.includes(view.n)) { paused = d.paused; render(); }
+};
+if (window.Buzz) {
+  Buzz.onpress = onPress;
+  Buzz.onchange = () => { const j = $('.joined'), w = $('.wires'), n = $('.cta .n'); if (j) j.innerHTML = joined(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
+  if (HOST_KEY) view = { n: 'host' };                     // this phone scanned the laptop's private code
+}
+window.claude?.hot?.snapshot(() => ({ view, paused }));
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
+
+(async () => {
+  if (!window.claude?.use) return;
+  window.claude.use('assets').then(a => { assets = a; if (a && view.n === 'edit' && !typing()) keep(); }).catch(() => {});
+  window.claude.use('tts').then(t => { Voice.claude = t; }).catch(() => {});
+  try { db = await window.claude.use('db'); } catch { db = null; }
+  if (!db) return;
+  let first = true; const done = new Set();
+  db.collection('kv').onSnapshot(snap => {
+    const seen = {}; let changed = false, moved = false;
+    for (const doc of snap.docs) {
+      const v = doc.data(); seen[doc.id] = v?.t || 0;
+      if (doc.id === 'live') { if (v.by !== me && JSON.stringify(v) !== JSON.stringify(remote)) { remote = clone(v); moved = true; app.classList.toggle('sending', !!sent && v.ack !== sent && app.classList.contains('sending')); } }
+      else if (doc.id === 'cmd') { for (const c of v.q || []) { if (done.has(c.id)) continue; done.add(c.id); if (first || c.to !== me || !SHOW.includes(view.n)) continue; ack = c.id; if (REMOTE.includes(c.act) && (!['next', 'undo'].includes(c.act) || c.at === spot(view))) A[c.act](c.d || {}); publish(); } }
+      else if (adopt(doc.id, v)) changed = true;
+    }
+    if (first && !snap.metadata?.fromCache) {               // send up anything this browser saved while it was offline
+      first = false; publish.last = ''; publish();
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('bp:')) { const id = k.slice(3); read(id); if (mem[id] && mem[id].t > (seen[id] || 0)) put(id, mem[id]); } } } catch { /* storage off */ }
+    }
+    if (view.n === 'host') { if (moved || changed) { const a = document.activeElement?.id; render(); if (a?.startsWith('h-')) $('#' + a)?.focus(); } }
+    else if (changed && !typing() && (['setup', 'edit', 'board'].includes(view.n))) { lastScores = []; keep(); }
+  }, err => console.warn('live saving is off', err));
+  if (view.n === 'host') render();
+})();
+}

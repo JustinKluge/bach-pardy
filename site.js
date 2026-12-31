@@ -1,0 +1,82 @@
+// Only on the party website (not in the Claude copy): phone buzzers, the host's private phone, and photos kept on this computer.
+const shelfOf = (name, store) => (mode, f) => new Promise((ok, no) => {
+  const o = indexedDB.open(name, 1); o.onupgradeneeded = () => o.result.createObjectStore(store); o.onerror = () => no(o.error);
+  o.onsuccess = () => { const db = o.result, t = db.transaction(store, mode), q = f(t.objectStore(store)); t.oncomplete = () => { db.close(); ok(q?.result); }; t.onabort = t.onerror = () => { db.close(); no(t.error); }; };
+});
+const HOST_KEY = location.hash.match(/^#host-([a-z0-9]{20})$/)?.[1] || null;      // this phone was let in by the laptop's private code
+const small = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600;
+
+const Buzz = (() => {
+  const store = (k, make) => { try { let v = localStorage.getItem('bz:' + k); if (!v) localStorage.setItem('bz:' + k, v = make()); return v; } catch { return make(); } };
+  const letters = () => Link.rnd(6, 'ABCDEFGHJKMNPQRSTVWXYZ'), base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+  let code = store('code', letters); const key = store('host', () => Link.rnd(20)), boot = Link.rnd(6), guests = new Map();
+  let link = null, state = null, last = '', n = 0, told = 0, wires = [];
+  const changed = () => { clearTimeout(told); told = setTimeout(() => Buzz.onchange?.(), 60); };
+  const cast = () => { if (link && state) link.send({ t: 'st', boot, n, ...state }); };
+  const heard = m => {
+    const t = Link.now(); let g = guests.get(m.from);
+    if (m.t === 'bye') { guests.delete(m.from); return changed(); }
+    if (m.t !== 'hi' && !g) return;
+    if (m.t === 'hi') {
+      const fresh = !g, pick = m.pick || 0;
+      if (fresh) guests.set(m.from, g = { id: m.from, lock: 0, pick: -1 });
+      const name = String(m.name || 'Player').trim().slice(0, 14) || 'Player', was = g.name + '|' + g.team;
+      if (pick > g.pick) { g.pick = pick; g.team = Math.max(0, m.team | 0); } g.name = name; g.lag = Math.min(2000, Math.max(0, +m.lag || 0)); g.seen = t;
+      link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed();
+    }
+    // The phone says when the button went down, on the laptop's clock; never trust more than a second and a half of delay
+    if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, Math.min(t, Math.max(+m.at || t, t - 1500))); if (said) link.send({ t: 'say', to: m.from, what: said }); }
+  };
+  const start = async () => { link?.close(); guests.clear(); changed(); const c = code, l = await Link.open({ code, role: 'laptop', onmsg: heard, onwire: w => { wires = w; changed(); } }); if (c !== code) return l.close(); link = l; cast(); };
+  setInterval(() => { cast(); const t = Link.now(); let gone = false; for (const g of guests.values()) if (t - g.seen > 15000) { guests.delete(g.id); gone = true; } if (gone) changed(); }, 3000);
+  const qr = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); const k = q.getModuleCount(); let d = ''; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`; return `<svg class="qr" viewBox="0 0 ${k + 6} ${k + 6}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; };
+  return {
+    start, guests, qr, onpress: null, onchange: null, key,
+    get code() { return code; }, get wires() { return wires; }, get routes() { return link?.routes || 0; }, get url() { return `${base}buzz.html#${code}`; }, get plain() { return `${base}buzz.html`.replace(/^https?:\/\//, ''); }, get hostUrl() { return `${base}index.html#host-${key}`; },
+    team: i => [...guests.values()].filter(g => g.team === i),
+    show(s) { const j = JSON.stringify(s); if (j === last) return; last = j; state = s; n++; cast(); },
+    // How long to wait for a slower phone that may have been pressed first
+    slack: () => Math.min(350, Math.max(70, 40 + Math.max(0, ...[...guests.values()].map(g => g.lag || 0)))),
+    newCode() { code = letters(); try { localStorage.setItem('bz:code', code); } catch { /* storage off */ } last = ''; start(); },
+    // A removed team's players choose again; everyone else keeps their team, whose number may have changed
+    dropTeam(i) { for (const g of guests.values()) if (g.team >= i) { g.team = g.team === i ? -1 : g.team - 1; link?.send({ t: 'seat', to: g.id, team: g.team }); } changed(); }
+  };
+})();
+
+window.Buzz = Buzz;
+
+// Photos for the answers, kept in this browser
+const pics = new Map(), picShelf = shelfOf('bach-pardy-pics', 'pics');
+window.picUrl = id => pics.get(id) || '';
+const picsReady = picShelf('readonly', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { pics.set(c.key, URL.createObjectURL(c.value)); c.continue(); } }; }).catch(() => {});
+
+// The saved game, shared between the laptop and the host's own phone over a second, private link
+const boot = Link.rnd(6), docs = {}, revs = {}; let topRev = 0, tellApp = null, hostLink = null, theirBoot = '', theirTop = 0, synced = false;
+const snap = () => ({ docs: Object.entries(docs).map(([id, v]) => ({ id, data: () => v })), metadata: { fromCache: false } });
+const pass = k => { hostLink?.send({ t: 'kv', boot, docs: { [k]: docs[k] }, revs: { [k]: revs[k] } }); };
+const laptopHears = m => {
+  if (m.t === 'put') { docs[m.k] = m.v; revs[m.k] = ++topRev; pass(m.k); tellApp?.(snap()); }
+  if (m.t === 'want') {                       // send what that phone has not seen yet, a few kilobytes at a time
+    const from = m.boot === boot ? m.top : 0, list = Object.keys(docs).filter(k => revs[k] > from); let part = {}, r = {}, size = 0; const top = topRev, out = end => { hostLink.send({ t: 'kv', to: m.from, boot, docs: part, revs: r, ...(end ? { end: true, top } : {}) }); part = {}; r = {}; size = 0; };
+    for (const k of list) { part[k] = docs[k]; r[k] = revs[k]; size += JSON.stringify(docs[k]).length; if (size > 5000) out(false); } out(true);
+  }
+};
+const phoneHears = m => {
+  if (m.t !== 'kv') return; if (m.boot !== theirBoot) { theirBoot = m.boot; theirTop = 0; for (const k in revs) delete revs[k]; }
+  let any = false; for (const k in m.docs) if (!(revs[k] >= m.revs[k])) { docs[k] = m.docs[k]; revs[k] = m.revs[k]; any = true; }
+  if (m.end) { theirTop = m.top; if (!synced) any = synced = true; } if (any && synced) tellApp?.(snap());
+};
+window.claude = {
+  use: async n => {
+    if (n === 'db' && HOST_KEY) {
+      hostLink = await Link.open({ code: HOST_KEY, role: 'phone', onmsg: phoneHears, onwire: () => hostLink?.send({ t: 'want', boot: theirBoot, top: theirTop }) }); setInterval(() => hostLink.send({ t: 'want', boot: theirBoot, top: theirTop }), 3000);
+      return { doc: p => ({ set: v => { const k = p.split('/')[1]; docs[k] = v; return hostLink.tell({ t: 'put', k, v }, 400, 25); } }), collection: () => ({ onSnapshot: f => { tellApp = f; if (synced) f(snap()); return () => {}; } }) };
+    }
+    if (n === 'db' && !small) {
+      Buzz.start(); hostLink = await Link.open({ code: Buzz.key, role: 'laptop', onmsg: laptopHears });
+      return { doc: p => ({ set: async v => { const k = p.split('/')[1]; docs[k] = v; revs[k] = ++topRev; pass(k); } }), collection: () => ({ onSnapshot: f => { tellApp = f; setTimeout(() => f(snap()), 0); return () => {}; } }) };
+    }
+    if (n === 'assets' && !HOST_KEY) { await picsReady; return { upload: async blob => { const id = 'p' + Link.rnd(10); await picShelf('readwrite', s => s.put(blob, id)); pics.set(id, URL.createObjectURL(blob)); return { id }; } }; }
+    return null;
+  }
+};
