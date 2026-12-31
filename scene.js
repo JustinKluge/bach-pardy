@@ -219,7 +219,7 @@ void main(){
     const gap = ms - last; last = ms;
     mode === 'disco' ? draw3d(ms) : drawSnow(ms);
     // If this computer struggles, draw fewer pixels instead of stuttering
-    if (mode === 'disco' && spot) { lost = gap > 60 ? lost + 1 : Math.max(0, lost - .25); if (lost > 8 && shrink > .5) { shrink *= .8; lost = 0; } }
+    if (mode === 'disco') { lost = gap > 60 && gap < 1000 ? lost + 1 : Math.max(0, lost - .25); if (lost > 8) { lost = 0; if (spot && shrink > .5) shrink *= .8; else if (++slow > 3) { cancelAnimationFrame(raf); raf = 0; console.warn('holding the disco lights still'); } } }
   }
   return {
     // theme: which scene. at: the element the ball hangs in, or null for lights only
@@ -231,10 +231,11 @@ void main(){
         document.body.classList.remove('live3d');
         if (!mode) return;
         cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true'); document.body.prepend(cv);
+        cv.addEventListener('webglcontextlost', e => { e.preventDefault(); const at = spot; mode = 'gone'; setTimeout(() => { if (mode === 'gone') Scene.set('disco', at?.isConnected ? at : null); }, 400); });
         if (mode === 'disco') { let ok = false; try { ok = start3d(); } catch (e) { console.warn('no live ball', e); } if (!ok) { cv.remove(); cv = null; mode = ''; return; } document.body.classList.add('live3d'); }
         if (still() || fixed) { const once = () => { if (mode === next) mode === 'disco' ? draw3d(0) : drawSnow(0); }; requestAnimationFrame(once); addEventListener('resize', once); return; }
         raf = requestAnimationFrame(loop);
-      } else if (cv && (still() || fixed)) requestAnimationFrame(() => mode === 'disco' ? draw3d(0) : drawSnow(0));
+      } else if (cv && (still() || fixed || (mode === 'disco' && !raf))) requestAnimationFrame(() => mode === 'disco' ? draw3d(0) : drawSnow(0));
     },
     studio,
     freeze(t, scale) { fixed = { t, scale }; }

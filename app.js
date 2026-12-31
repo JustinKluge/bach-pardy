@@ -149,8 +149,10 @@ const floor = () => `<div class="floor">${pods()}${cluster()}</div>`;
 const art = podiums => { const t = theme(); return t.id === 'classic' ? `<div class="art">${Scene.studio(podiums)}</div>` : `<div class="art" ${t.id === 'disco' ? 'data-ball' : ''} role="img" aria-label="${t.alt}" style="--img:url(${t.big}),url(${t.img})"></div>`; };
 const note = v => { const t = setup().teams; return v.stage === 'read' ? v.solo ? `${esc(t[v.team])}, this one is all yours` : 'Wait for the lights' : v.stage === 'open' ? v.up ? "Time's up" : 'Ring in!' : v.stage === 'ring' ? v.over ? "Time's up" : v.who ? `${esc(v.who)} for ${esc(t[v.ring])}: what's your answer?` : `${esc(t[v.ring])}, what's your answer?` : ''; };
 
-const joined = () => setup().teams.map((t, i) => { const p = Buzz.team(i); return `<div><b class="who">${esc(t)}</b><p>${p.length ? p.map(g => `<span>${esc(g.name)}</span>`).join('') : '<small>Nobody yet</small>'}</p></div>`; }).join('');
-const phones = () => window.Buzz ? Buzz.guests.size : 0;
+const joined = () => setup().teams.map((t, i) => { const p = Buzz.team(i); return `<div><b class="who">${esc(t)}</b><p>${p.length ? p.map(g => `<span class="${g.away ? 'away' : ''}">${esc(g.name)}</span>`).join('') : '<small>Nobody yet</small>'}</p></div>`; }).join('');
+const phones = () => window.Buzz ? Buzz.active().length : 0;
+const NICE = { direct: 'Direct', 'broker.hivemq.com': 'Backup 1', 'broker.emqx.io': 'Backup 2', 'test.mosquitto.org': 'Backup 3', 'public.cloud.shiftr.io': 'Backup 4' };
+const check = () => `<div class="check"><p>${Buzz.names().map(w => `<span class="${w.up ? 'up' : ''}">${NICE[w.name] || esc(w.name)} ${w.up ? 'on' : 'off'}</span>`).join('')}<span class="${offlineCopy === 'ready' ? 'up' : ''}">Offline copy ${offlineCopy === 'ready' ? 'saved' : offlineCopy === 'saving' ? 'saving...' : 'off'}</span></p><p>${[...Buzz.guests.values()].map(g => `<span class="${g.away ? '' : 'up'}">${esc(g.name)} ${g.away ? 'away' : `${Math.max(1, g.lag)} ms`}</span>`).join('')}</p></div>`;
 const wires = () => Buzz.wires.length ? `${phones()} ${phones() === 1 ? 'phone' : 'phones'} connected. ${Buzz.wires.length} of ${Buzz.routes} connection routes working.` : 'Connecting... Phones need the internet to join.';
 
 /* ---------- Screens ---------- */
@@ -184,7 +186,7 @@ const V = {
     const s = setup(), on = started() || paused, B = Buzz;
     return `<div class="play joining"><div class="scan">${B.qr(B.url)}<p>Scan with your phone's camera, or go to</p><p class="link">${esc(B.plain)}</p><p class="code" aria-label="Code ${B.code.split('').join(' ')}">${B.code}</p></div>
       <div class="crew"><h1>Grab your buzzer</h1><div class="joined">${joined()}</div></div>
-      <div class="floor bare"><p class="note wires">${wires()}</p>${btn('newcode', 'New code', 'class="quiet"')}${btn('setup', 'Start screen')}${btn(on ? 'resume' : 'start', on ? 'Back to the game' : 'Start the show', 'class="go" data-main')}</div></div>`;
+      <div class="checks">${view.check ? check() : ''}</div><div class="floor bare"><p class="note wires">${wires()}</p>${btn('check', view.check ? 'Hide details' : 'Connection details', 'class="quiet"')}${btn('newcode', 'New code', 'class="quiet"')}${btn('setup', 'Start screen')}${btn(on ? 'resume' : 'start', on ? 'Back to the game' : 'Start the show', 'class="go" data-main')}</div></div>`;
   },
   how() {
     const steps = ["Split into mixed teams: half Cat's crew, half Zach's crew.", 'The team in charge picks a category and an amount.', 'Wait for the lights, then ring in. Too early locks you out! Answer as a question: "What is...?"', 'Right: you win the money and pick next. Wrong: you lose it, and the others can steal.', 'Find a Daily Double and only your team plays. Bet as much as you dare.', 'In the final round, every team bets in secret and writes down one answer.'];
@@ -297,7 +299,8 @@ let ack = null;                                            // the last tap from 
 const publish = () => { if (db && presenting && SHOW.includes(view.n)) { const v = view, doc = { n: v.n, id: v.id || null, stage: v.stage || null, ring: v.ring ?? null, solo: !!v.solo, team: v.team ?? null, up: !!v.up, i: v.i ?? null, k: v.k ?? null, q: v.q || null, step: v.step ?? null, who: v.who || '', p: primary(), ack }, j = JSON.stringify(doc); if (j !== publish.last) { publish.last = j; put('live', { ...doc, by: me, at: Date.now() }); } } else if (db && presenting && view.n === 'setup' && publish.last !== 'off') { publish.last = 'off'; put('live', { n: 'setup', by: me, at: Date.now() }); } };
 const roll = (el, from, to, ms = 900) => { if (calm() || from === to) { el.textContent = cash(to); return; } const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = cash(k === 1 ? to : Math.round((from + (to - from) * e) / 10) * 10); if (k < 1 && el.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 const count = () => { const g = game(); for (const el of $$('[data-score]')) { const i = +el.dataset.score, now = score(i, g); if (lastScores[i] != null && lastScores[i] !== now) roll(el, lastScores[i], now); lastScores[i] = now; } const f = $('[data-final]'); if (f) roll(f, +f.dataset.from, score(+f.dataset.final, g), 1300); };
-const after = () => { count(); tune(); publish(); window.Buzz?.show(phoneState()); };
+const SPOT = 'bach:spot', remind = () => { try { if (SHOW.includes(view.n)) localStorage.setItem(SPOT, JSON.stringify({ at: Date.now(), view: { ...view, keys: undefined, menu: false } })); } catch { /* storage off */ } };
+const after = () => { remind(); count(); tune(); publish(); window.Buzz?.show(phoneState()); };
 function render() {
   document.body.dataset.t = theme().id; document.body.dataset.v = view.n;
   app.innerHTML = V[view.n]();
@@ -319,8 +322,9 @@ const keep = () => {
 };   // same screen, so its entrance does not play again
 // Pick a screen up again: a running clock is not restarted, so the host decides when to move on
 const restore = v => {
-  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false } : v.stage === 'frun' ? { stage: 'fpens' } : {}) });
+  go(v.n === 'intro' ? 'cats' : v.n, v.n === 'intro' ? { i: 0 } : { ...v, menu: false, fill: false, hear: false, sure: false, ...(v.n === 'clue' && v.stage !== 'answer' ? { stage: v.solo ? 'ring' : 'open', ring: v.solo ? v.team : null, who: '', by: '', up: true, held: true, over: false, opened: 0, rang: 0 } : v.stage === 'frun' ? { stage: 'fpens' } : {}) });
 };
+// Hold the screen on during the show, and while guests are joining
 const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered here */ } };
 const zoom = from => { const c = $('.card'); if (!c || !from || calm() || !c.animate) return; const r = c.getBoundingClientRect(); c.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - r.x}px,${from.y - r.y}px) scale(${from.w / r.width},${from.h / r.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.8,.25,1)' }); };
 
@@ -354,7 +358,8 @@ const lockOut = (w, at) => { if (w.on !== view) { w.on = view; w.n = 0; w.until 
 const locked = (w, at) => w.on === view && at < w.until;
 // Before the lights, or while another team is answering. Whoever just lost the race gets a second's grace.
 const tooSoon = at => view.stage === 'read' || ((view.stage === 'ring' || (view.stage === 'open' && at < (view.opened || 0))) && at > (view.rang || 0) + 1000);
-const onPress = (g, at) => {
+const onPress = (g, at, k) => {
+  if (k && (view.n !== 'clue' || k !== view.id + ':' + Object.keys(game().tiles[view.id]?.marks || {}).length)) return;      // meant for an earlier moment
   if (view.n !== 'clue' || view.solo || g.team < 0 || g.team >= setup().teams.length) return;
   if (view.ring === g.team || game().tiles[view.id]?.marks?.[g.team]) return;
   const w = g.wait ??= {};
@@ -440,7 +445,7 @@ const A = {
     const g = { round: 1, tiles: {}, adj: [], final: { bets: {}, marks: {}, in: {} }, ctl: Math.floor(Math.random() * setup().teams.length) }; hide(g); save('game', g); past.length = 0; paused = null; lastScores = []; useSound(); awake(); intro();
   },
   resume: () => { const g = game(); if (!g.dd.length) { hide(g); save('game', g); } useSound(); awake(); lastScores = []; paused ? restore(paused) : go('board'); },
-  join: () => go('join'), newcode: () => { if (!view.sure) { view.sure = true; return say('This disconnects every phone. Tap again for a new code.'); } view.sure = false; Buzz.newCode(); keep(); },
+  join: () => { awake(); go('join'); }, newcode: () => { if (!view.sure) { view.sure = true; return say('This disconnects every phone. Tap again for a new code.'); } view.sure = false; Buzz.newCode(); keep(); },
   setup: () => go('setup'), how: () => go('how'), edit: () => go('edit'), host: () => go('host'), back: () => go('board'),
   // Moving the show along
   next: () => {
@@ -473,6 +478,7 @@ const A = {
     delete g.tiles[id]; if (was && !view.again) g.ctl = was.ctl; if (k >= 0) past.splice(k, 1);
     save('game', g); go('board'); say('Done. That tile is back on the board.');
   },
+  check: () => { view.check = !view.check; keep(); },
   hostcode: () => { view.show = true; keep(); },
   chat: () => go('chat', { i: 0, q: shuffle([...CHAT.keys()]) }),
   chatq: () => { view.q = [...view.q.slice(1), view.q[0]]; render(); },
@@ -570,7 +576,7 @@ addEventListener('keydown', e => {
   if (view.stage === 'ring' && view.n === 'clue') { if (k === 'y' || k === 'arrowright') return judge(true); if (k === 'n' || k === 'arrowleft') return judge(false); }
   if (k === ' ' || k === 'enter') { const b = e.target.closest?.('button'); if (b && !b.matches('[data-main]')) return; e.preventDefault(); if (primary()) A.next(); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && presenting && SHOW.includes(view.n)) awake(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (view.n === 'join' || (presenting && SHOW.includes(view.n)))) awake(); });
 
 /* ---------- Start ---------- */
 Sound.onblock(b => { $('#blocked').hidden = !b; });
@@ -582,10 +588,13 @@ addEventListener('load', () => setTimeout(() => { for (const t of THEMES) if (t.
 const boot = d => {
   if (d?.view && V[d.view.n]) restore(d.view); else render();
   if (d?.paused && !SHOW.includes(view.n)) { paused = d.paused; render(); }
+  if (!d?.view && !paused && view.n === 'setup' && started()) try { const s = JSON.parse(localStorage.getItem(SPOT)); if (s && Date.now() - s.at < 6 * 36e5 && SHOW.includes(s.view?.n) && (!s.view.id || base(s.view.id))) paused = s.view; } catch { /* nothing kept */ }
 };
 if (window.Buzz) {
   Buzz.onpress = onPress;
-  Buzz.onchange = () => { const j = $('.joined'), w = $('.wires'), n = $('.cta .n'); if (j) j.innerHTML = joined(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
+  Buzz.onchange = () => { const j = $('.joined'), w = $('.wires'), n = $('.cta .n'), c = $('.checks'); if (j) j.innerHTML = joined(); if (c && view.check) c.innerHTML = check(); if (w) w.textContent = wires(); if (n) n.textContent = phones() || ''; };
+  Buzz.onlost = lost => { $('#lost').hidden = !lost; };
+  Buzz.onmoved = () => { $('#moved').hidden = false; Sound.stop(0); Voice.stop(); hush(); clock.stop(); $('#moved button').onclick = () => location.reload(); $('#moved button').focus(); };
   if (HOST_KEY) view = { n: 'host' };                     // this phone scanned the laptop's private code
 }
 window.claude?.hot?.snapshot(() => ({ view, paused }));

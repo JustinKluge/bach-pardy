@@ -7,16 +7,19 @@ const clean = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0,
 let code = clean(location.hash.slice(1)) || clean(mem.get('joined')), name = mem.get('name') || '', team = mem.get('team') === null ? null : +mem.get('team'), pick = 0, inGame = false;
 let link = null, S = null, heard = 0, offset = null, lag = 0, samples = [], sentFor = '', earlyId = 0, waitId = 0, wasUp = false;
 
-const ping = () => { if (link && inGame) link.send({ t: 'hi', name, team, pick, lag, c: Link.now() }); };
+const ping = () => { if (link && !inGame) return link.send({ t: 'here' }); if (link) link.send({ t: 'hi', name, team, pick, lag, c: Link.now() }); };
 const onmsg = m => {
   if (m.t === 'st') {
-    if (S && m.boot === S.boot && m.n < S.n) return; const first = !S, news = !S || m.boot !== S.boot || m.n !== S.n; S = m; heard = Link.now(); net();
+    if (m.ver && m.ver !== Link.VER) { let was; try { was = sessionStorage.getItem('bz:ver'); sessionStorage.setItem('bz:ver', m.ver); } catch { was = m.ver; } if (was !== m.ver) return location.reload(); }      // this page is out of date
+    if (S && m.boot === S.boot && m.n < S.n) return; const first = !S, news = !S || m.boot !== S.boot || m.n !== S.n; if (S && m.boot !== S.boot) { samples = []; offset = null; ping(); setTimeout(ping, 400); }      // the laptop started over, and so did its clock
+    S = m; heard = Link.now(); net();
     if (inGame && team >= S.teams.length) setTimeout(() => { if (inGame && team >= S.teams.length) seat(-1); }, 3000);      // a team was removed: the laptop says where this player sits now
     if (first && name && team != null && team < S.teams.length && mem.get('joined') === code) { inGame = true; pick = Date.now(); ping(); setTimeout(ping, 500); }   // back after a reload
     if (first || news) draw();
   }
   if (m.t === 'yo') {                         // whose clock says what: keep the quickest recent answer
-    heard = Link.now(); const rtt = heard - m.c; samples.push({ rtt, off: m.h + rtt / 2 - heard }); if (samples.length > 8) samples.shift();
+    if (S && m.boot !== S.boot) return; heard = Link.now(); const rtt = heard - m.c; if (rtt < 0 || rtt > 6000) return ping(); const one = { rtt, off: m.h + rtt / 2 - heard }, fits = x => Math.abs(x.off - one.off) <= (x.rtt + rtt) / 2 + 40;
+    samples = samples.filter(fits); samples.push(one); if (samples.length > 8) samples.shift();      // answers that disagree come from before a sleep, when a clock stood still
     const best = samples.reduce((a, b) => b.rtt < a.rtt ? b : a); offset = best.off; lag = Math.round(best.rtt / 2);
     if (m.team !== team && inGame) seat(m.team); net();
   }
@@ -26,18 +29,22 @@ const onmsg = m => {
 const seat = i => { if (i < 0) { team = null; inGame = false; } else { team = i; mem.set('team', i); } draw(); };
 const spot = () => S.k + '|' + S.v;           // which moment a press belongs to
 // Locked out: count the seconds down on the button. Tapping before the lights starts the wait over.
-let lockEnd = 0, lastTap = 0; const left = () => lockEnd - Link.now();
+let lockEnd = -Infinity, lastTap = -Infinity; const left = () => lockEnd - Link.now();
 const early = until => {
   sentFor = ''; clearTimeout(waitId); clearInterval(earlyId); lockEnd = Math.min(Link.now() + 4500, offset == null ? Link.now() + 1000 : until - offset); navigator.vibrate?.([60, 50, 60]); face();
   earlyId = setInterval(() => { face(); if (left() <= 0) clearInterval(earlyId); }, 80);
 };
-const net = () => { const ok = heard && Link.now() - heard < 9000; $('#net').hidden = !link || ok || !wasUp; if (ok) wasUp = true; };
+const net = () => {
+  const gap = Link.now() - heard, ok = heard && gap < 9000, n = $('#net'), long = gap > 25000; n.hidden = !link || ok || !wasUp; if (ok) wasUp = true; if (n.hidden) return;
+  const text = !navigator.onLine ? 'This phone is offline. Check your Wi-Fi or cell data.' : long ? 'Still trying. Switch between Wi-Fi and cell data, or tap here to reload.' : 'Reconnecting...'; if (n.textContent !== text) n.textContent = text;
+};
+$('#net').addEventListener('click', () => { if (Link.now() - heard > 9000) location.reload(); });
 setInterval(ping, 4000); setInterval(net, 1000);
 
 const connect = async c => {
   link?.close(); link = null; S = null; heard = 0; samples = []; offset = null; wasUp = false; code = c; draw('Finding the game...');
   try { link = await Link.open({ code, role: 'phone', onmsg, onwire: w => { if (w.length) ping(); } }); } catch (e) { console.warn(e); code = ''; return draw("This browser can't connect. Try Safari or Chrome."); }
-  setTimeout(() => { if (!S && code === c) draw("Can't find that game yet. Check the code on the TV. If it's right, this will connect by itself."); }, 9000);
+  setTimeout(() => { if (!S && code === c) draw("Can't find that game yet. Check the code on the TV. If it's right, try switching between Wi-Fi and cell data."); }, 9000);
 };
 // What the button and the line above it say right now
 const now = () => {
@@ -60,9 +67,9 @@ const face = () => {
 const press = e => {
   e?.preventDefault(); const f = now(); $('#buzz').classList.add('down'); setTimeout(() => $('#buzz')?.classList.remove('down'), 140);
   if (!f.live || !S) return;
-  if (left() > 0) { if (S.v !== 'open' && Link.now() - lastTap > 200) { lastTap = Link.now(); link.tell({ t: 'buzz', at: offset == null ? null : lastTap + offset }, 160, 4); } return; }
+  if (left() > 0) { if (S.v !== 'open' && Link.now() - lastTap > 200) { lastTap = Link.now(); link.tell({ t: 'buzz', name, team, pick, lag, boot: S.boot, k: S.k, at: offset == null ? null : lastTap + offset }, 160, 4); } return; }
   if (sentFor === spot()) return; const at = Link.now() + (offset ?? 0); navigator.vibrate?.(25);
-  sentFor = spot(); link.tell({ t: 'buzz', at: offset == null ? null : at }, 160, 8); face(); clearTimeout(waitId); waitId = setTimeout(() => { sentFor = ''; face(); }, 900);
+  const mine = sentFor = spot(); link.tell({ t: 'buzz', name, team, pick, lag, boot: S.boot, k: S.k, at: offset == null ? null : at }, 160, 20).then(ok => { if (sentFor !== mine) return; clearTimeout(waitId); waitId = setTimeout(() => { if (sentFor === mine) { sentFor = ''; face(); } }, ok ? 800 : 0); }); face();
 };
 const draw = msg => {
   if (S) document.body.dataset.t = S.theme;
@@ -90,7 +97,7 @@ const draw = msg => {
   };
 };
 const awake = () => { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not offered */ } };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && inGame) { awake(); setTimeout(ping, 400); setTimeout(ping, 1500); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && inGame) { samples = []; offset = null; ping(); awake(); setTimeout(ping, 400); setTimeout(ping, 1500); } });
 addEventListener('pagehide', () => { if (inGame) link?.send({ t: 'bye' }); });
 addEventListener('pageshow', e => { if (e.persisted) ping(); });
 addEventListener('hashchange', () => { const c = clean(location.hash.slice(1)); if (c.length === 6 && c !== code) { inGame = false; connect(c); } });

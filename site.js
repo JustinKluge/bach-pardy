@@ -12,31 +12,42 @@ const Buzz = (() => {
   let code = store('code', letters); const key = store('host', () => Link.rnd(20)), boot = Link.rnd(6), guests = new Map();
   let link = null, state = null, last = '', n = 0, told = 0, wires = [];
   const changed = () => { clearTimeout(told); told = setTimeout(() => Buzz.onchange?.(), 60); };
-  const cast = () => { if (link && state) link.send({ t: 'st', boot, n, ...state }); };
+  const cast = () => { if (link && state) link.send({ t: 'st', ver: Link.VER, boot, n, ...state }); };
   const heard = m => {
     const t = Link.now(); let g = guests.get(m.from);
     if (m.t === 'bye') { guests.delete(m.from); return changed(); }
-    if (m.t !== 'hi' && !g) return;
-    if (m.t === 'hi') {
+    if (g?.away) { g.away = false; changed(); }
+    if (!g && m.t !== 'hi' && m.t !== 'buzz') return;      // a buzz introduces its phone too, in case the laptop has just reloaded
+    if (m.t === 'hi' || !g) {
       const fresh = !g, pick = m.pick || 0;
       if (fresh) guests.set(m.from, g = { id: m.from, pick: -1 });
       const name = String(m.name || 'Player').trim().slice(0, 14) || 'Player', was = g.name + '|' + g.team;
       if (pick > g.pick) { g.pick = pick; g.team = Math.max(0, m.team | 0); } g.name = name; g.lag = Math.min(2000, Math.max(0, +m.lag || 0)); g.seen = t;
-      link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed();
+      if (m.t === 'hi') link.send({ t: 'yo', to: m.from, c: m.c, h: t, team: g.team, boot }); if (fresh) cast(); if (was !== g.name + '|' + g.team) changed();
     }
     // The phone says when the button went down, on the laptop's clock; never trust more than a second and a half of delay
-    if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, Math.min(t, Math.max(+m.at || t, t - 1500))); if (said) link.send({ t: 'say', to: m.from, ...said }); }
+    if (m.t === 'buzz') { g.seen = t; const said = Buzz.onpress?.(g, m.boot && m.boot !== boot ? t : Math.min(t, Math.max(+m.at || t, t - 1500)), m.k); if (said) link.send({ t: 'say', to: m.from, ...said }); }
   };
-  const start = async () => { link?.close(); guests.clear(); changed(); const c = code, l = await Link.open({ code, role: 'laptop', onmsg: heard, onwire: w => { wires = w; changed(); } }); if (c !== code) return l.close(); link = l; cast(); };
-  setInterval(() => { cast(); const t = Link.now(); let gone = false; for (const g of guests.values()) if (t - g.seen > 15000) { guests.delete(g.id); gone = true; } if (gone) changed(); }, 3000);
+  const start = async () => { tabs?.postMessage(boot); link?.close(); guests.clear(); changed(); const c = code, l = await Link.open({ code, role: 'laptop', onmsg: heard, onwire: w => { wires = w; changed(); } }); if (c !== code) return l.close(); link = l; cast(); };
+  // A phone that goes quiet keeps its place for three minutes, shown as away; most are back within seconds
+  const active = () => [...guests.values()].filter(g => !g.away);
+  setInterval(() => {
+    cast(); const t = Link.now(); let any = false;
+    for (const g of guests.values()) if (t - g.seen > 180000) { guests.delete(g.id); any = true; } else if (!g.away && t - g.seen > 11000) { g.away = true; any = true; }
+    if (any) changed(); const lost = guests.size > 0 && !active().length; if (lost !== Buzz.lost) { Buzz.lost = lost; Buzz.onlost?.(lost); }
+  }, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cast(); });
+  // Only one tab runs the game: the newest. An older one lets go, so phones never hear two different games.
+  const tabs = window.BroadcastChannel ? new BroadcastChannel('bach-pardy') : null;
+  if (tabs) tabs.onmessage = e => { if (e.data !== boot && link) { link.close(); link = null; Buzz.onmoved?.(); } };
   const qr = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); const k = q.getModuleCount(); let d = ''; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`; return `<svg class="qr" viewBox="0 0 ${k + 6} ${k + 6}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; };
   return {
-    start, guests, qr, onpress: null, onchange: null, key,
+    start, guests, qr, active, lost: false, onpress: null, onchange: null, onlost: null, onmoved: null, key, names: () => link?.names() || [], kick: () => link?.kick(),
     get code() { return code; }, get wires() { return wires; }, get routes() { return link?.routes || 0; }, get url() { return `${base}buzz.html#${code}`; }, get plain() { return `${base}buzz.html`.replace(/^https?:\/\//, ''); }, get hostUrl() { return `${base}index.html#host-${key}`; },
     team: i => [...guests.values()].filter(g => g.team === i),
     show(s) { const j = JSON.stringify(s); if (j === last) return; last = j; state = s; n++; cast(); },
     // How long to wait for a slower phone that may have been pressed first
-    slack: () => Math.min(350, Math.max(70, 40 + Math.max(0, ...[...guests.values()].map(g => g.lag || 0)))),
+    slack: () => Math.min(350, Math.max(70, 40 + Math.max(0, ...active().map(g => g.lag || 0)))),
     newCode() { code = letters(); try { localStorage.setItem('bz:code', code); } catch { /* storage off */ } last = ''; start(); },
     // A removed team's players choose again; everyone else keeps their team, whose number may have changed
     dropTeam(i) { for (const g of guests.values()) if (g.team >= i) { g.team = g.team === i ? -1 : g.team - 1; link?.send({ t: 'seat', to: g.id, team: g.team }); } changed(); }
@@ -80,3 +91,9 @@ window.claude = {
     return null;
   }
 };
+
+// Keep a full copy of the game on the laptop, so a reload works even without internet. Phones don't need one.
+let offlineCopy = 'no';
+if ('serviceWorker' in navigator && !small && !HOST_KEY && window.isSecureContext) addEventListener('load', () => setTimeout(async () => {
+  try { offlineCopy = 'saving'; await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const ask = () => navigator.serviceWorker.controller?.postMessage('ready?'); navigator.serviceWorker.addEventListener('message', e => { if (e.data?.ready != null) { offlineCopy = e.data.ready ? 'ready' : 'saving'; Buzz.onchange?.(); } }); ask(); setInterval(() => { if (offlineCopy !== 'ready') ask(); }, 4000); } catch { offlineCopy = 'no'; }
+}, window.SW_WAIT ?? 4000));

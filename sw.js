@@ -1,0 +1,25 @@
+// Keeps a complete copy of the game on the laptop. FILES is filled in when the site is built: every file with its fingerprint.
+const FILES = {"app.css":"412a395a09","app.js":"08fc60adc5","audio/bed-cabin.mp3":"d10ad47d5a","audio/bed-classic.mp3":"a06b87538b","audio/bed-crime.mp3":"50e2371a3a","audio/bed-disco.mp3":"b42d6d6074","audio/bed-eighties.mp3":"6faff06c3f","audio/bed-nineties.mp3":"efbad1b682","audio/bed-primetime.mp3":"95d0e59d8a","audio/bed-sixties.mp3":"fc527850ef","audio/bells-cat.mp3":"a65ae70af3","audio/bells-double.mp3":"e97f349ee8","audio/bells-fill.mp3":"abbc3673cb","audio/bells-pick.mp3":"9626d24cc9","audio/bells-right.mp3":"92818fc07f","audio/bells-ring.mp3":"b0560f3dae","audio/bells-time.mp3":"f6fcfabf2e","audio/bells-wrong.mp3":"21e25bdac8","audio/cat.mp3":"f8494dad63","audio/cheer.mp3":"29d523321c","audio/clap.mp3":"e291d7f755","audio/double.mp3":"3104b0f8fd","audio/fill.mp3":"294eb8379f","audio/open-cabin.mp3":"ab6ed0ceb7","audio/open-classic.mp3":"0cbc1b1058","audio/open-crime.mp3":"00eec79fe7","audio/open-disco.mp3":"9fb06b0217","audio/open-eighties.mp3":"a46ad53c49","audio/open-nineties.mp3":"d6d41ce516","audio/open-primetime.mp3":"765f5269f6","audio/open-sixties.mp3":"eebaa4b6c6","audio/pick.mp3":"6c66a87a34","audio/right.mp3":"d168f44cd9","audio/ring.mp3":"b1ad20bfd5","audio/synth-cat.mp3":"29616a10de","audio/synth-double.mp3":"b114819c9e","audio/synth-fill.mp3":"eeaa09a6f2","audio/synth-pick.mp3":"0dac206d11","audio/synth-right.mp3":"e39e9cc3c9","audio/synth-ring.mp3":"5b034aa575","audio/synth-time.mp3":"7f95fd4255","audio/synth-wrong.mp3":"2fe4a6c19f","audio/think-cabin.mp3":"3e5166381d","audio/think-classic.mp3":"5037520bd8","audio/think-crime.mp3":"918aa5192d","audio/think-disco.mp3":"a7e3000b16","audio/think-eighties.mp3":"5ea189c19f","audio/think-nineties.mp3":"2652e80790","audio/think-primetime.mp3":"b133cdfcda","audio/think-sixties.mp3":"74641853ef","audio/time.mp3":"12c8d3f06e","audio/wrong.mp3":"4794baacdf","buzz.html":"2b5c465e51","buzz.js":"a8fc04fdd3","clues.js":"5ae540a232","img/cabin-s.jpg":"ff93db1c5c","img/cabin.jpg":"e1a610b01e","img/cats-s.jpg":"4ce545959a","img/cats.jpg":"d700f0f532","img/classic-s.jpg":"06bdfab934","img/disco-s.jpg":"8973e0a06f","img/disco.jpg":"db52661916","index.html":"51acd6811b","link.js":"63d3f56289","scene.js":"aa7e4c8421","site.js":"5f0d7f3799","sound.js":"bd092575c5","vendor/mqtt.min.js":"c73b6adefa","vendor/peerjs.min.js":"7604d8c31b","vendor/qrcode.js":"79ec86f828"}, STORE = 'bach-pardy', FONTS = 'bach-pardy-fonts', here = new URL('./', self.location).href;
+const keyOf = path => `${here}${path}?h=${FILES[path]}`, pathOf = url => { const p = url.split(/[?#]/)[0]; return p.startsWith(here) ? p.slice(here.length) || 'index.html' : null; };
+const missing = async () => { const c = await caches.open(STORE), out = []; for (const p in FILES) if (!(await c.match(keyOf(p)))) out.push(p); return out; };
+let filling = null;
+const fill = () => filling ??= (async () => {
+  const c = await caches.open(STORE), todo = await missing();
+  const one = async () => { for (let p; (p = todo.shift());) try { const r = await fetch(keyOf(p), { cache: 'no-cache' }); if (r.ok) await c.put(keyOf(p), r); } catch { /* next time */ } };
+  await Promise.all([one(), one(), one()]);
+  const keep = new Set(Object.keys(FILES).map(keyOf)); if (!(await missing()).length) for (const r of await c.keys()) if (!keep.has(r.url)) await c.delete(r);
+})().finally(() => { filling = null; });
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim().then(() => { fill(); })));
+self.addEventListener('message', e => { if (e.data === 'ready?') e.waitUntil((async () => { const n = (await missing()).length; if (n) fill(); e.source.postMessage({ ready: !n }); })()); });
+const soon = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url); if (r.method !== 'GET' || r.headers.has('range')) return;
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.host)) return e.respondWith((async () => { const c = await caches.open(FONTS), hit = await c.match(r.url); if (hit) return hit; const x = await fetch(r); if (x.ok) c.put(r.url, x.clone()); return x; })());
+  const p = pathOf(r.url); if (p === null || !(p in FILES)) return;
+  const saved = async () => (await caches.open(STORE)).match(keyOf(p));
+  // Pages come from the web first, so updates arrive at once; everything else is served from the copy when it is the version asked for
+  if (r.mode === 'navigate' || p.endsWith('.html')) return e.respondWith(soon(fetch(r), 4000).then(x => x.ok ? x : saved().then(s => s || x)).catch(async () => (await saved()) || fetch(r)));
+  const v = u.searchParams.get('v') || u.searchParams.get('h');
+  e.respondWith((async () => { const s = await saved(); if (s && (!v || v === FILES[p])) return s; try { return await fetch(r); } catch (err) { if (s) return s; throw err; } })());
+});
